@@ -60,6 +60,19 @@
     window.parent.postMessage({ type: 'taqareeri:native-calendar', id, phase, date, action, ...payload }, location.origin);
   }
 
+  function isMeetingUrl(value, presenter = false) {
+    if (typeof value !== 'string' || !/^(?:https:\/\/|\/(?!\/))/i.test(value.trim())) return false;
+    try {
+      const url = new URL(value.trim(), location.origin);
+      if (url.protocol !== 'https:' || url.username || url.password || url.pathname === '/') return false;
+      if (presenter) return true;
+      return /^(?:teams\.microsoft\.com|teams\.live\.com)$/i.test(url.hostname)
+        && /^\/(?:l\/meetup-join|meet)(?:\/|$)/i.test(url.pathname);
+    } catch {
+      return false;
+    }
+  }
+
   function responsePayload(value) {
     if (typeof value === 'string') {
       if (value.length > 1000000) return {};
@@ -78,6 +91,8 @@
       const label = text => typeof text === 'string' && text.length <= 160 ? text.trim() : '';
       payload.table = value.TimeTable.slice(0, 24).map(row => ({
         slot: row?.SlotNumber,
+        classroom: label(row?.ClassRoomName),
+        meeting: isMeetingUrl(row?.PresenterUrl, true) || isMeetingUrl(row?.StudentURL),
         lecture: row?.LectureClassId,
         tree: row?.TreeId,
         data: typeof row?.Data === 'string' ? row.Data.slice(0, 2048) : '',

@@ -727,6 +727,19 @@ globalThis.TaqareeriSchool = (() => {
     }
   }
 
+  function applyCalendarMeetingTypes(snapshot, table) {
+    if (!table?.some(row => row?.meeting === true)) return;
+    const classKey = name => normalize(name).split(/\s*[-–—]\s*/).at(-1).replace(/[\p{P}\s]/gu, '').replace(/ة/g, 'ه');
+    for (const [index, lesson] of snapshot.periods.entries()) {
+      if (lesson?.state !== 'async') continue;
+      const classroom = classKey(lesson.classroom);
+      const candidates = table.filter(row => Number(row?.slot) === index + 1);
+      const sameClass = classroom ? candidates.filter(row => classKey(row.classroom) === classroom) : [];
+      const match = sameClass.length === 1 ? sameClass[0] : candidates.length === 1 && (!classroom || !candidates[0].classroom) ? candidates[0] : null;
+      if (match?.meeting === true) lesson.state = 'sync';
+    }
+  }
+
   function periodsWithSubjects(doc, periods, lines, includeSubjects) {
     const subjectLabel = /^(?:(?:اسم\s+)?(?:المادة(?:\s+الدراسية)?|المقرر(?:\s+الدراسي)?)|(?:subject|course)(?:\s+name)?)(?:(?:\s*[:：–-]\s*|\s+)(.*))?$/i;
     const activityLabel = /^(?:(?:حصة\s+)?(?:ال)?نشاط(?:\s+(?:طلابي|الطلابي|مدرسي|المدرسي))?|activity)$/i;
@@ -897,6 +910,7 @@ globalThis.TaqareeriSchool = (() => {
             response === nativeDay && confirmedAction, response.date, includeSubjects, identifyComponents);
           if (parsed) {
             if (includeSubjects || identifyComponents) applyCalendarMetadata(parsed, matchingTable?.table, verifySelectedDate);
+            if (!weekly) applyCalendarMeetingTypes(parsed, matchingTable?.table);
             return parsed;
           }
         }
@@ -960,6 +974,7 @@ globalThis.TaqareeriSchool = (() => {
         if (performance.now() - stableFrom < 300) return null;
         if (weekly && (!includeSubjects || identifyComponents)) Object.assign(snapshot, findLessonLinks(live, live.URL, identifyComponents));
         if (includeSubjects || identifyComponents) applyCalendarMetadata(snapshot, matchingTable?.table, verifySelectedDate);
+        if (!weekly) applyCalendarMeetingTypes(snapshot, matchingTable?.table);
         return snapshot;
       }, signal, weekly ? (retry ? 8500 : 14500) : (retry ? 10000 : 5500));
       if (!result) {
