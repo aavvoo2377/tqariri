@@ -1,5 +1,6 @@
 globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
   const title = 'الخطة الأسبوعية لكل فصل';
+  const { referenceSubject } = globalThis.TaqareeriSchool;
   const sharedRead = globalThis.TaqareeriWeeklyComponents;
   const read = Object.assign((rows, signal, progress, previousDetails) => sharedRead(rows, signal, progress, { plan: true, previousDetails }), {
     lessonIdentifiers: sharedRead.lessonIdentifiers,
@@ -203,21 +204,6 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
     const words = key.split(' ');
     return words.length > 1 ? words[0] + ' ' + words.at(-1) : '';
   };
-
-  function referenceSubject(classroom, title) {
-    if (!title) return '';
-    const grade = roomKey(classroom);
-    const lesson = roomKey(title).replace(/\p{M}|[\p{P}\p{S}\s]/gu, '').replace(/ة/g, 'ه');
-    // These syllabus titles and grades were confirmed against the reference class plans.
-    if (/(?:^|\s)(?:الصف الاول المتوسط|اول م)(?:\s|$)/.test(grade)
-        && /^وقفهالاستعدادمسكهالمضربالشرقيه(?:الضربهالامام(?:يه(?:بوجهالمضرب)?)?)?$/.test(lesson)) {
-      return 'التربية البدنية والدفاع عن النفس';
-    }
-    if (/(?:^|\s)(?:الصف الثالث المتوسط|ثالث م)(?:\s|$)/.test(grade) && lesson === 'خزفياتيعربيه') {
-      return 'التربية الفنية';
-    }
-    return '';
-  }
 
   function orderLessons(candidates, assignments, sameTeacher) {
     const bySlot = new Map();

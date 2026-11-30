@@ -1143,8 +1143,24 @@ globalThis.TaqareeriSchool = (() => {
     return results;
   }
 
-  function applySubjectNames(rows, dates, classes = [], details) {
-    const textKey = value => normalize(value).replace(/[\p{P}\p{S}\s]+/gu, '').replace(/ة/g, 'ه');
+  const subjectTextKey = value => normalize(value).replace(/[\p{P}\p{S}\s]+/gu, '').replace(/ة/g, 'ه');
+
+  function referenceSubject(classroom, title) {
+    const grade = normalize(classroom);
+    const lesson = subjectTextKey(title);
+    // These syllabus titles and grades were confirmed against the reference class plans.
+    if (/(?:^|\s)(?:الصف الاول المتوسط|اول م)(?:\s|$)/.test(grade)
+        && /^وقفهالاستعدادمسكهالمضربالشرقيه(?:الضربهالامام(?:يه(?:بوجهالمضرب)?)?)?$/.test(lesson)) {
+      return 'التربية البدنية والدفاع عن النفس';
+    }
+    if (/(?:^|\s)(?:الصف الثالث المتوسط|ثالث م)(?:\s|$)/.test(grade) && lesson === 'خزفياتيعربيه') {
+      return 'التربية الفنية';
+    }
+    return '';
+  }
+
+  function applySubjectNames(rows, dates, classes = [], details, { inferFromWeek = false } = {}) {
+    const textKey = subjectTextKey;
     const evidence = new Map();
     const officialNames = new Map();
     const lookup = new Map();
@@ -1154,12 +1170,17 @@ globalThis.TaqareeriSchool = (() => {
       target.get(id).set(textKey(subject), subject);
     }
     const detailOf = (day, slot) => details?.get(day.links?.[slot]);
+    const shortName = name => (name ?? '').split(/\s*[-–—]\s*/).at(-1);
+    const roomOf = name => {
+      const key = textKey(name);
+      return lookup.has(key) ? lookup.get(key) : lookup.get(textKey(shortName(name)));
+    };
     for (const entry of classes) {
       for (const [id, name] of entry.options) {
         add(id, name);
         officialNames.set(textKey(name), name);
       }
-      for (const name of new Set([entry.name, entry.name.split(/\s*[-–—]\s*/).at(-1)])) {
+      for (const name of new Set([entry.name, shortName(entry.name)])) {
         const key = textKey(name);
         if (key) lookup.set(key, lookup.has(key) && lookup.get(key) !== entry ? null : entry);
       }
@@ -1209,11 +1230,11 @@ globalThis.TaqareeriSchool = (() => {
           lesson.subject = officialNames.get(nativeKey);
           return;
         }
-        const room = lookup.get(textKey(lesson.classroom));
+        const room = roomOf(lesson.classroom);
         const date = dates[dayIndex];
         const fromCurrentGrid = date >= sunday && date <= shiftDate(sunday, 4);
         if (!room || !fromCurrentGrid) return;
-        const entry = room.slots.get(`${weekday(date)}:${slot}`);
+        const entry = room.slots.get(`${weekday(date)}:${lesson.nativeSlot ?? slot}`);
         if (entry?.subject && sameTeacher(row.name, entry.teacher)) {
           lesson.subject = entry.subject;
           return;
@@ -1226,6 +1247,7 @@ globalThis.TaqareeriSchool = (() => {
     if (!details) return;
     const confirmedLessons = new Map();
     for (const row of rows) for (const day of row.days) day.periods.forEach((lesson, slot) => {
+      if (lesson && !lesson.subject) lesson.subject = referenceSubject(lesson.classroom, detailOf(day, slot)?.title || lesson.title);
       if (lesson?.subject && lesson.subject !== 'نشاط') add(detailOf(day, slot)?.lessonId, lesson.subject, confirmedLessons);
     });
     for (const row of rows) for (const day of row.days) day.periods.forEach((lesson, slot) => {
@@ -1233,7 +1255,28 @@ globalThis.TaqareeriSchool = (() => {
       const known = confirmedLessons.get(detailOf(day, slot)?.lessonId);
       if (known?.size === 1) lesson.subject = known.values().next().value;
     });
+    if (!inferFromWeek) return;
+    // A dated observation can identify an unlabelled lesson for the same teacher and class.
+    const classroomKey = name => roomOf(name) ?? textKey(name);
+    for (const { days } of rows) {
+      const assigned = new Map();
+      for (const day of days) {
+        if (day.error || day.holiday) continue;
+        for (const lesson of day.periods) {
+          if (lesson?.classroom && lesson.subject && lesson.subject !== 'نشاط') add(classroomKey(lesson.classroom), lesson.subject, assigned);
+        }
+      }
+      for (const day of days) {
+        if (day.error || day.holiday) continue;
+        for (const lesson of day.periods) {
+          if (!lesson?.classroom || lesson.subject) continue;
+          const names = assigned.get(classroomKey(lesson.classroom));
+          if (names?.size === 1) lesson.subject = names.values().next().value;
+        }
+      }
+    }
   }
 
-  return { loadTeachers, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames, localDate, weekday, shiftDate, weekdays, ordinals, noSchedule };
+  return { loadTeachers, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames, referenceSubject,
+    localDate, weekday, shiftDate, weekdays, ordinals, noSchedule };
 })();

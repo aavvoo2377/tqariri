@@ -414,13 +414,14 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
 
       if (comprehensive) {
         setStage(2, 70);
-        const { details, sources } = await comprehensive.read(rows, signal, (done, total) => {
+        const { details, sources, subjectDetails } = await comprehensive.read(rows, signal, (done, total) => {
           const span = plan ? 15 : 25;
           setStage(2, 70 + (total ? span * done / total : span));
           status.textContent = `${plan ? 'قراءة عناوين الدروس والأهداف والمهام' : 'قراءة عناصر الدروس المحضّرة'} · ${done} من ${total}…`;
         });
         signal.throwIfAborted();
         if (plan) school.applySubjectNames(rows, dates, courseClasses ?? [], details);
+        else if (subjectDetails) school.applySubjectNames(rows, dates, courseClasses ?? [], subjectDetails, { inferFromWeek: true });
         const classrooms = plan ? await roomList : null;
         signal.throwIfAborted();
         const planData = { rows, details, dates, holidays, classrooms, courseClasses, school };

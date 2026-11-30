@@ -152,15 +152,14 @@ globalThis.TaqareeriComprehensive = shadow => {
 
   function renderSubjects(target, lessons) {
     const subjects = new Map();
-    let unknown = 0;
+    const unknown = { prepared: 0, unprepared: 0 };
     for (const lesson of lessons) {
       const subject = lesson.subject?.trim().replace(/\s+/g, ' ');
-      if (!subject) { unknown += 1; continue; }
-      const counts = subjects.get(subject) ?? { prepared: 0, unprepared: 0 };
+      const counts = !subject ? unknown : subjects.get(subject) ?? { prepared: 0, unprepared: 0 };
       counts[lesson.state === 'unprepared' ? 'unprepared' : 'prepared'] += 1;
-      subjects.set(subject, counts);
+      if (subject) subjects.set(subject, counts);
     }
-    if (!subjects.size) return;
+    if (!lessons.length) return;
     const table = section(target, 'الدروس حسب المادة', 'subjects');
     addHead(table.tHead.insertRow(), ['المادة', 'الحصص', 'محضّرة', 'غير محضّرة']);
     const body = table.tBodies[0];
@@ -171,12 +170,12 @@ globalThis.TaqareeriComprehensive = shadow => {
       cell(row, counts.prepared);
       cell(row, counts.unprepared);
     }
-    if (unknown) {
+    if (unknown.prepared || unknown.unprepared) {
       const row = body.insertRow();
-      cell(row, 'المادة غير متاحة', { heading: true });
-      cell(row, unknown);
-      cell(row, divider);
-      cell(row, divider);
+      cell(row, 'حصص تعذّر تحديد مادتها', { heading: true });
+      cell(row, unknown.prepared + unknown.unprepared);
+      cell(row, unknown.prepared);
+      cell(row, unknown.unprepared);
     }
   }
 
@@ -289,5 +288,8 @@ globalThis.TaqareeriComprehensive = shadow => {
     }
   }
 
-  return { title, read: globalThis.TaqareeriWeeklyComponents, render, printStyles };
+  const sharedRead = globalThis.TaqareeriWeeklyComponents;
+  const read = Object.assign((rows, signal, progress) => sharedRead(rows, signal, progress, { includeSubjectDetails: true }),
+    { lessonIdentifiers: sharedRead.lessonIdentifiers });
+  return { title, read, render, printStyles };
 };

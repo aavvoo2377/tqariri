@@ -301,26 +301,19 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     }
   }
 
-  function readPlanFields(doc) {
-    const goals = new Set();
-    const tasks = new Set();
+  const clean = value => {
+    const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+    return text.length <= 1000 && /\p{L}/u.test(text) && !key(text)
+      && !/^(?:عرض|تعديل|حذف|اضافه|المزيد|تفاصيل|طباعه|اختر|لا يوجد|لا توجد)(?:\s|$)/.test(normalText(text)) ? text : '';
+  };
+  const valueOf = node => node?.matches('input, textarea') ? node.value
+    : node?.matches('select') ? node.selectedOptions[0]?.textContent : node?.textContent;
+  const lessonLabels = 'h1, h2, h3, h4, dt, label, strong, th';
+
+  function readLessonNames(doc) {
     let title = '';
     let subject = '';
-    const clean = value => {
-      const text = String(value ?? '').replace(/\s+/g, ' ').trim();
-      return text.length <= 1000 && /\p{L}/u.test(text) && !key(text)
-        && !/^(?:عرض|تعديل|حذف|اضافه|المزيد|تفاصيل|طباعه|اختر|لا يوجد|لا توجد)(?:\s|$)/.test(normalText(text)) ? text : '';
-    };
-    const add = (set, value) => { const text = clean(value); if (text) set.add(text); };
-    function addTask(value) {
-      const text = clean(value);
-      if (text && !/^(?:البدايه|النهايه|تاريخ|وقت|الدرجه|المده|الحاله|متاح|غير متاح|الخيارات|التفاصيل|الاجابات|الواجبات|الاختبارات|الانشطه|اثراء|اختبار|نشاط|مشروع|enrichment|assessment|exam|quiz|project)(?:\s|[:：(]|$)/i.test(normalText(text))) {
-        tasks.add(text);
-      }
-    }
-    const valueOf = node => node?.matches('input, textarea') ? node.value
-      : node?.matches('select') ? node.selectedOptions[0]?.textContent : node?.textContent;
-    for (const node of doc.querySelectorAll('[data-lesson-title], [data-lesson-name], [data-subject-name], [data-course-name], [data-objective-text], [data-goal-text], input[name], textarea[name], [id]')) {
+    for (const node of doc.querySelectorAll('[data-lesson-title], [data-lesson-name], [data-subject-name], [data-course-name], input[name], textarea[name], select[name], [id]')) {
       if (node.closest('template, nav')) continue;
       const name = node.name || node.id;
       if (node.matches('[data-lesson-title], [data-lesson-name]') || /^(?:lecture(?:class)?|lesson|tree)(?:name|title)$/i.test(name)) {
@@ -329,12 +322,8 @@ globalThis.TaqareeriWeeklyComponents = (() => {
       if (node.matches('[data-subject-name], [data-course-name]') || /^(?:subject|course)(?:name|title)$/i.test(name)) {
         subject ||= clean(node.getAttribute('data-subject-name') ?? node.getAttribute('data-course-name') ?? valueOf(node));
       }
-      if (node.matches('[data-objective-text], [data-goal-text]') || (indexedObjective.test(name) && /\.(?:text|name|title|description|goaltext|objectivetext)$/i.test(name))) {
-        add(goals, node.getAttribute('data-objective-text') ?? node.getAttribute('data-goal-text') ?? valueOf(node));
-      }
-      if (/^LectureAssignmentsList\[\d+\]\.(?:Assignment)?(?:Title|Name)$/i.test(name)) addTask(valueOf(node));
     }
-    for (const node of doc.querySelectorAll('h1, h2, h3, h4, dt, label, strong, th')) {
+    for (const node of doc.querySelectorAll(lessonLabels)) {
       const text = node.textContent.trim();
       const label = text.match(/^(عنوان الدرس|اسم الدرس|اسم المادة|المادة(?: الدراسية)?|اسم المقرر|المقرر(?: الدراسي)?)\s*(?:[:：]\s*(.*))?$/);
       if (label) {
@@ -342,6 +331,31 @@ globalThis.TaqareeriWeeklyComponents = (() => {
         if (label[1].includes('الدرس')) title ||= value;
         else subject ||= value;
       }
+    }
+    return { title, subject };
+  }
+
+  function readPlanFields(doc) {
+    const { title, subject } = readLessonNames(doc);
+    const goals = new Set();
+    const tasks = new Set();
+    const add = (set, value) => { const text = clean(value); if (text) set.add(text); };
+    function addTask(value) {
+      const text = clean(value);
+      if (text && !/^(?:البدايه|النهايه|تاريخ|وقت|الدرجه|المده|الحاله|متاح|غير متاح|الخيارات|التفاصيل|الاجابات|الواجبات|الاختبارات|الانشطه|اثراء|اختبار|نشاط|مشروع|enrichment|assessment|exam|quiz|project)(?:\s|[:：(]|$)/i.test(normalText(text))) {
+        tasks.add(text);
+      }
+    }
+    for (const node of doc.querySelectorAll('[data-objective-text], [data-goal-text], input[name], textarea[name], [id]')) {
+      if (node.closest('template, nav')) continue;
+      const name = node.name || node.id;
+      if (node.matches('[data-objective-text], [data-goal-text]') || (indexedObjective.test(name) && /\.(?:text|name|title|description|goaltext|objectivetext)$/i.test(name))) {
+        add(goals, node.getAttribute('data-objective-text') ?? node.getAttribute('data-goal-text') ?? valueOf(node));
+      }
+      if (/^LectureAssignmentsList\[\d+\]\.(?:Assignment)?(?:Title|Name)$/i.test(name)) addTask(valueOf(node));
+    }
+    for (const node of doc.querySelectorAll(lessonLabels)) {
+      const text = node.textContent.trim();
       if (text.length > 45 || key(text) !== 'objectives') continue;
       const reference = (node.getAttribute('aria-controls') ?? node.getAttribute('data-bs-target'))?.replace(/^#/, '');
       const panel = reference ? doc.getElementById(reference) : node.control ?? node.nextElementSibling
@@ -481,20 +495,20 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     return [...result];
   }
 
-  async function readOne(href, fromSchedule, sources, signal, plan, goalCatalog, calendarSubjectId) {
+  async function readOne(href, fromSchedule, sources, signal, plan, goalCatalog, calendarSubjectId, subjectDetails) {
     const url = validUrl(href, location.href, lessonPath);
     if (!url) return null;
     const page = await readReply(url, {}, doc => {
       const counts = readPageLists(doc, parseHtml(doc));
       const fromPage = lessonIdentifiers(doc, url.href);
-      const fields = plan ? readPlanFields(doc) : null;
-      const hasText = fields && (fields.title || fields.subject || fields.goals.length || fields.tasks.length);
+      const fields = plan ? readPlanFields(doc) : subjectDetails ? readLessonNames(doc) : null;
+      const hasText = fields && (fields.title || fields.subject || fields.goals?.length || fields.tasks?.length);
       return hasText || Object.keys(counts).length || Object.keys(fromPage).length
-        ? { counts, fromPage, fields, goalLookup: plan ? goalLookup(doc) : null } : null;
+        ? { counts, fromPage, fields, goalLookup: plan || subjectDetails ? goalLookup(doc) : null } : null;
     }, signal, sources);
     if (!page) sources.pageFailures += 1;
     const { counts = {}, fromPage = {} } = page ?? {};
-    const fields = page?.fields ?? (plan ? { title: '', subject: '', goals: [], tasks: [] } : null);
+    const fields = page?.fields ?? { title: '', subject: '', goals: [], tasks: [] };
     const source = { ...fromPage, ...fromSchedule };
     const conflict = fromSchedule && identifiers.some(name => fromSchedule[name] && fromPage[name] && fromSchedule[name] !== fromPage[name]);
     if (conflict || identifiers.some(name => !source[name])) {
@@ -508,7 +522,14 @@ globalThis.TaqareeriWeeklyComponents = (() => {
         components = await readReply(endpoint, { method: 'POST', body, headers: { 'X-Requested-With': 'XMLHttpRequest' } },
           doc => {
             const values = parseHtml(doc);
-            if (!plan) return Object.keys(values).length ? values : null;
+            if (!plan) {
+              if (subjectDetails && !fields.subject) {
+                const names = readLessonNames(doc);
+                fields.title ||= names.title;
+                fields.subject ||= names.subject;
+              }
+              return Object.keys(values).length ? values : null;
+            }
             const item = readPlanFields(doc);
             if (!Object.keys(values).length && !item.title && !item.subject && !item.goals.length && !item.tasks.length) return null;
             fields.title ||= item.title;
@@ -543,10 +564,17 @@ globalThis.TaqareeriWeeklyComponents = (() => {
       return page || Object.keys(counts).length || fields.title || fields.subject || fields.goals.length || fields.tasks.length
         ? { ...fields, counts } : null;
     }
+    if (subjectDetails && !conflict) {
+      const subjectId = page?.goalLookup?.subjectId;
+      const lessonId = fromPage.TreeId ?? source.TreeId;
+      if (fields.subject || fields.title || subjectId || lessonId) {
+        subjectDetails.set(href, { title: fields.title, subject: fields.subject, subjectId, lessonId });
+      }
+    }
     return Object.keys(counts).length ? counts : null;
   }
 
-  async function read(rows, signal, onProgress, { plan = false, previousDetails } = {}) {
+  async function read(rows, signal, onProgress, { plan = false, previousDetails, includeSubjectDetails = false } = {}) {
     const jobs = new Map();
     const subjectIds = new Map();
     for (const row of rows) for (const day of row.days) {
@@ -567,6 +595,7 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     }
     const links = [...jobs];
     const results = new Map(previousDetails);
+    const subjectDetails = includeSubjectDetails ? new Map() : null;
     const goalCatalog = new Map();
     const sources = { missingIdentifiers: 0, componentFailures: 0, pageFailures: 0, recoveredRequests: 0 };
     let next = 0;
@@ -581,7 +610,7 @@ globalThis.TaqareeriWeeklyComponents = (() => {
         try {
           const subjects = subjectIds.get(href);
           const subject = subjects?.size === 1 ? subjects.values().next().value : '';
-          const item = await readOne(href, ids, sources, batchSignal, plan, goalCatalog, subject);
+          const item = await readOne(href, ids, sources, batchSignal, plan, goalCatalog, subject, subjectDetails);
           if (item) {
             const prior = previousDetails?.get(href);
             results.set(href, prior ? {
@@ -605,7 +634,7 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     }));
     signal.throwIfAborted();
     sources.pageFailures += links.length - next;
-    return { details: results, sources };
+    return { details: results, sources, subjectDetails };
   }
   return Object.assign(read, { lessonIdentifiers });
 })();
