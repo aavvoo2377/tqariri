@@ -118,6 +118,7 @@
         <button id="service-weekly-plans" type="button">الخطة الأسبوعية لكل فصل<small>الدروس والأهداف والواجبات مرتبة حسب اليوم</small></button>
         <button id="service-schedules" type="button">جداول المعلمين<small>المواد والفصول من الأحد إلى الخميس</small></button>
         <button id="service-data-check" type="button">التحقق من نقص البيانات<small>بيانات الطلاب والمعلمين وجداول الفصول</small></button>
+        <button id="service-student-login" type="button">التحقق من دخول الطلاب للمنصة<small>قراءة سجل الدخول اليومي وخلال الفصل الدراسي</small></button>
         <button id="service-student-placement" type="button">تسكين الطلاب في الفصول<small>ربط فصول ملف نور بفصول مدرستي</small></button>
       </div>
     </dialog>
@@ -526,6 +527,12 @@
   get('service-data-check').addEventListener('click', () => {
     services.close();
     openDataCheck();
+  });
+  let openStudentLogin;
+  get('service-student-login').addEventListener('click', () => {
+    services.close();
+    openStudentLogin ??= globalThis.TaqareeriStudentLogin(shadow, school, openDataCheck.listLoginStudents);
+    openStudentLogin();
   });
   get('service-student-placement').addEventListener('click', () => {
     services.close();

@@ -233,8 +233,8 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     return values;
   }
 
-  function studentClass(root) {
-    if (!root) return null;
+  function studentClassValues(root, display = false) {
+    if (!root) return [];
     const values = [];
     const isLabel = text => classroomLabel.test(normalize(text).replace(/\s*[:：*]\s*$/, ''));
     const table = root.matches?.('tr') ? root.closest('table') : null;
@@ -252,18 +252,18 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
           || [...element.labels ?? []].some(label => isLabel(label.textContent))))) {
         if (element.matches('select')) {
           const option = element.selectedOptions[0];
-          if (option) values.push(/^(?:اختر|اختيار)(?:\s|$)/.test(normalize(option.textContent)) ? '' : option.value);
-        } else {
+          if (option) values.push(/^(?:اختر|اختيار)(?:\s|$)/.test(normalize(option.textContent)) ? '' : display ? option.textContent : option.value);
+        } else if (!display || element.type !== 'hidden') {
           values.push(element.value);
         }
       }
     }
     for (const element of root.querySelectorAll('dd, dt, li, p, div, span, strong, b, label, td, th')) {
-      const text = normalize(element.textContent);
+      const text = display ? element.textContent.trim() : normalize(element.textContent);
       const separator = text.search(/[:：]/);
       if (separator >= 0 && isLabel(text.slice(0, separator))) {
         // A label may share its container with the group and student status.
-        const value = text.slice(separator + 1).split(/\s*(?:اسم (?:مجموعة|المجموعة)[^:：]*|حالة الطالب|(?:اسم )?الصف)\s*[:：]/)[0].trim();
+        const value = text.slice(separator + 1).split(/\s*(?:[اأإ]سم\s+(?:مجموعة|المجموعة)[^:：]*|حالة\s+الطالب|(?:[اأإ]سم\s+)?الصف)\s*[:：]/)[0].trim();
         if ((value || element.matches('p, div, li, dd, td'))
             && !element.querySelector('input, select, textarea')) values.push(value);
       }
@@ -274,10 +274,27 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
             && !/[:：]/.test(next.textContent)) values.push(next.textContent);
       }
     }
-    const known = values.map(value => normalize(value.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')))
-      .filter(value => !/^(?:تعذر.*|غير معروف|لم يتم التحقق)$/.test(value));
+    return values.map(value => value.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim())
+      .filter(value => !/^(?:تعذر.*|غير معروف|لم يتم التحقق)$/.test(normalize(value)));
+  }
+
+  function studentClass(root) {
+    const known = studentClassValues(root).map(normalize);
     if (known.some(value => value && !unassignedClass.test(value))) return true;
     return known.length ? false : null;
+  }
+
+  function loginStudent(row, heading, listedClass) {
+    const identityLabel = /^(?:رقم (?:الهوية(?: الوطنية)?|هوية الطالب|الاقامة)(?:\s*\/\s*الاقامة)?|(?:رقم )?السجل المدني)$/;
+    const identityIndex = [...heading?.cells ?? []].findIndex(cell => identityLabel.test(normalize(cell.textContent)));
+    const labelledNumbers = [...row.querySelectorAll('p, li, div, span, dd, td')]
+      .map(node => normalize(node.textContent).match(/^([^:：]+)[:：]\s*(\d{10})(?!\d)/))
+      .filter(match => match && identityLabel.test(match[1].trim())).map(match => match[2]);
+    const keys = new Set([row.dataset.nationalId, row.querySelector('[data-national-id]')?.dataset.nationalId,
+      row.cells?.[identityIndex]?.textContent, ...labelledNumbers].map(normalize).filter(value => /^\d{10}$/.test(value)));
+    const classroom = studentClassValues(row, true).find(value => /\p{L}/u.test(value)
+      && !unassignedClass.test(normalize(value)) && !/^(?:اختر|اختيار)(?:\s|$)/.test(normalize(value)));
+    return { key: keys.size === 1 ? keys.values().next().value : '', classroom: classroom || (listedClass === false ? 'بلا فصل' : '') };
   }
 
   function inspect(group, doc, listedClass) {
@@ -336,7 +353,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     return ['مكتمل', 'الحقول المفحوصة مكتملة', unavailable];
   }
 
-  async function discoverRecords(group, signal, classroomStudents = false) {
+  async function discoverRecords(group, signal, classroomStudents = false, loginRoster = null) {
     const route = routes[group];
     const base = new URL(location.href);
     const schoolKey = url => [...url.searchParams].find(([key]) => key.toLowerCase() === 'schoolid')?.[1];
@@ -351,8 +368,8 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
         const label = [control.textContent, control.title, control.getAttribute('aria-label')].some(value => classesLabel.test(normalize(value)));
         return url && scopeMatches(url) && (route.test(url.pathname) || (group === 'classes' && label)) ? [url] : [];
       });
-    const list = route.test(base.pathname) || isClassesPage ? base : nav.find(url => selectedSchool && schoolKey(url) === selectedSchool)
-      ?? nav[0] ?? new URL(group === 'classes' ? '/SchoolStructure/ClassRooms' : '/SchoolManagment/' + group, base);
+    const list = loginRoster?.url ?? (route.test(base.pathname) || isClassesPage ? base : nav.find(url => selectedSchool && schoolKey(url) === selectedSchool)
+      ?? nav[0] ?? new URL(group === 'classes' ? '/SchoolStructure/ClassRooms' : '/SchoolManagment/' + group, base));
     if (selectedSchool && !schoolKey(list)) list.searchParams.set('SchoolId', selectedSchool);
     const records = new Map();
     const pages = new Map([[list.href, list]]);
@@ -371,7 +388,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       }
       if (!snapshots.length) {
         let doc;
-        try { doc = href === base.href ? document : await read(url, signal, list.pathname); } catch {
+        try { doc = href === base.href ? document : await read(url, signal, list.pathname, Boolean(loginRoster?.url)); } catch {
           signal.throwIfAborted();
           incomplete = true;
           continue;
@@ -385,15 +402,31 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
         }
       }
       for (const { doc: pageDoc, url: pageUrl } of snapshots) {
-        for (const control of pageDoc.querySelectorAll(controls)) {
+        const pageControls = loginRoster ? [...pageDoc.querySelectorAll(controls + ', button, [role="button"]')]
+          .filter(control => control.matches(controls) || control.closest(pagination)) : pageDoc.querySelectorAll(controls);
+        for (const control of pageControls) {
           const target = link(control, pageUrl);
+          const inPager = control.closest(pagination);
+          const disabled = control.closest('.disabled, [disabled], [aria-disabled="true"]');
+          const hasPageParameter = target && [...target.searchParams.keys()].some(key => pageParameter.test(key));
+          const sameList = target?.pathname.toLowerCase() === list.pathname.toLowerCase();
+          if (loginRoster && inPager && !disabled && (!hasPageParameter || !sameList || !scopeMatches(target))
+              && !control.closest('.active, [aria-current="page"]')
+              && /^(?:\d+|التالي(?:ة)?|الصفحة التالية|next)$/i.test(normalize(control.getAttribute('aria-label') || control.title || control.textContent))) {
+            incomplete = true;
+          }
           if (!target || !scopeMatches(target)) continue;
-          const hasPageParameter = [...target.searchParams.keys()].some(key => pageParameter.test(key));
-          if (control.closest(pagination) || (group === 'classes' && target.pathname === pageUrl.pathname && hasPageParameter)) {
+          if (inPager || (group === 'classes' && target.pathname === pageUrl.pathname && hasPageParameter)
+              || (loginRoster && sameList && hasPageParameter)) {
             if (group === 'classes' && (!hasPageParameter || target.pathname !== pageUrl.pathname)) continue;
-            if (!control.closest('.disabled, [disabled], [aria-disabled="true"]')
+            if (loginRoster && (!hasPageParameter || !sameList)) continue;
+            if (!disabled
                 && (route.test(target.pathname) || target.pathname === list.pathname)) {
               if (selectedSchool && !schoolKey(target)) target.searchParams.set('SchoolId', selectedSchool);
+              if (loginRoster) {
+                const type = [...pageUrl.searchParams].find(([key]) => key.toLowerCase() === 'studenttype');
+                if (type && ![...target.searchParams.keys()].some(key => key.toLowerCase() === 'studenttype')) target.searchParams.set(...type);
+              }
               if (group === 'classes') {
                 const semester = [...pageUrl.searchParams].find(([key]) => key.toLowerCase() === 'semesterid')?.[1];
                 if (semester && ![...target.searchParams.keys()].some(key => key.toLowerCase() === 'semesterid')) {
@@ -417,10 +450,14 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
             return /^(?:الاسم(?: الكامل)?|اسم (?:الطالب|المعلم|الفصل))$/.test(label)
               || (group === 'classes' && label === 'الفصل');
           }) : -1;
-          const name = normalize(classTitle?.dataset.classroomName || classTitle?.textContent || row?.dataset.studentName || row?.dataset.teacherName || row?.dataset.classroomName
+          const label = classTitle?.dataset.classroomName || classTitle?.textContent || row?.dataset.studentName || row?.dataset.teacherName || row?.dataset.classroomName
             || row?.cells?.[nameIndex]?.textContent || row?.querySelector('[data-name], .card-title, h3, h4, h5')?.textContent
-            || [...row?.querySelectorAll('td') ?? []].find(cell => /\p{L}/u.test(cell.textContent))?.textContent);
-          if (name) records.set(target.href, { name, url: target, listedClass: group === 'students' ? studentClass(row) : null });
+            || [...row?.querySelectorAll('td') ?? []].find(cell => /\p{L}/u.test(cell.textContent))?.textContent;
+          const name = loginRoster ? label?.replace(/\s+/g, ' ').trim() : normalize(label);
+          if (name) {
+            const listedClass = group === 'students' ? studentClass(row) : null;
+            records.set(target.href, { name, url: target, listedClass, ...(loginRoster ? loginStudent(row, heading, listedClass) : {}) });
+          }
         }
       }
     }
@@ -574,5 +611,8 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
   return Object.assign(() => dialog.showModal(), {
     listPlacementClasses: signal => discoverRecords('classes', signal, true),
     listSubjectClasses,
+    listLoginStudents: (signal, scope) => discoverRecords('students', signal, false, {
+      url: scope ? new URL('/SchoolManagment/Students/ManageStudents/' + scope, location.origin) : null,
+    }),
   });
 };
