@@ -1,0 +1,274 @@
+globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
+  const tableStyles = `
+    .teacher-schedule { box-sizing: border-box; width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed; }
+    .teacher-schedule caption { padding: 5px 8px; border: 1px solid #657780; border-bottom: 0; background: #edf2f5; color: #203746; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+    .teacher-schedule th, .teacher-schedule td { position: static; min-width: 0; padding: 4px 5px; border: 1px solid #82939c; vertical-align: middle; text-align: center; overflow-wrap: anywhere; }
+    .teacher-schedule th { background: #f2f5f7; color: #203746; font-weight: 650; }
+    .teacher-schedule thead th:first-child { width: 13%; }
+    .teacher-schedule tbody td { background: #fff; }
+    .teacher-schedule .schedule-subject { display: block; font-weight: 650; }
+    .teacher-schedule td.schedule-note { background: #f5f6f7; color: #43545c; }
+    .teacher-schedule td.no-schedule { background: #fff3e7; color: #a44817; font-weight: 600; }
+  `;
+  const screenStyles = new CSSStyleSheet();
+  screenStyles.replaceSync(tableStyles + `
+    #teacher-schedules .toolbar input, #teacher-schedules select { box-sizing: border-box; }
+    #schedule-school { width: min(240px, 100%); }
+    #teacher-schedules select { padding: 7px 9px; border: 1px solid #c9d8d5; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
+    .schedule-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+    #schedule-progress { width: 100%; accent-color: #136b60; }
+    #schedule-status { margin-block: 10px; }
+    #schedule-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 14px; }
+  `);
+  shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, screenStyles];
+
+  const dialog = document.createElement('dialog');
+  dialog.id = 'teacher-schedules';
+  dialog.dir = 'rtl';
+  dialog.setAttribute('aria-labelledby', 'schedule-title');
+  dialog.innerHTML = `
+    <header><h1 id="schedule-title">جداول المعلمين</h1><button id="schedule-close" type="button">إغلاق</button></header>
+    <section class="body">
+      <div class="toolbar">
+        <div class="schedule-fields">
+          <label for="schedule-school">اسم المدرسة</label><input id="schedule-school" type="text" maxlength="100">
+        </div>
+        <div class="schedule-fields">
+          <label for="schedule-week">بداية الأسبوع</label><input id="schedule-week" type="date" required>
+          <button id="schedule-prev" type="button">الأسبوع السابق</button>
+          <button id="schedule-next" type="button">الأسبوع التالي</button>
+        </div>
+        <div class="schedule-fields">
+          <label for="schedule-page-size">عدد الجداول في صفحة PDF</label>
+          <select id="schedule-page-size"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
+        </div>
+        <button class="primary" id="schedule-load" type="button">جلب الجداول</button>
+        <button id="schedule-stop" type="button" hidden>إيقاف الجلب</button>
+        <button id="schedule-pdf" type="button" disabled>طباعة أو حفظ PDF</button>
+      </div>
+      <p id="schedule-status" role="status"></p>
+      <progress id="schedule-progress" aria-label="تقدّم جلب الجداول" hidden></progress>
+      <div id="schedule-results"></div>
+    </section>`;
+  shadow.append(dialog);
+
+  const get = id => dialog.querySelector('#' + id);
+  const schoolField = get('schedule-school');
+  const weekField = get('schedule-week');
+  const pageSize = get('schedule-page-size');
+  const loadButton = get('schedule-load');
+  const stopButton = get('schedule-stop');
+  const printButton = get('schedule-pdf');
+  const status = get('schedule-status');
+  const progress = get('schedule-progress');
+  const results = get('schedule-results');
+  const { weekdays, ordinals, shiftDate } = school;
+  let active = null;
+
+  function weekStart(date) {
+    return shiftDate(date, -school.weekday(date));
+  }
+  weekField.value = weekStart(school.localDate());
+
+  function stop() {
+    if (!active) return;
+    active.abort();
+    active = null;
+    loadButton.disabled = false;
+    stopButton.hidden = true;
+    progress.hidden = true;
+    status.textContent = 'تم إيقاف جلب الجداول.';
+  }
+
+  function setWeek(value) {
+    stop();
+    weekField.value = value ? weekStart(value) : '';
+    results.replaceChildren();
+    printButton.disabled = true;
+    status.textContent = '';
+  }
+
+  function teacherTable(teacher, periods) {
+    const table = document.createElement('table');
+    table.className = 'teacher-schedule';
+    table.createCaption().textContent = teacher.name;
+    const header = table.createTHead().insertRow();
+    for (const title of ['اليوم', ...periods]) {
+      const column = document.createElement('th');
+      column.scope = 'col';
+      column.textContent = title;
+      header.append(column);
+    }
+    const body = table.createTBody();
+    teacher.days.forEach((day, index) => {
+      const row = body.insertRow();
+      const weekday = document.createElement('th');
+      weekday.scope = 'row';
+      weekday.textContent = weekdays[index];
+      row.append(weekday);
+      const withoutSchedule = day.empty || day.scheduleMissing;
+      if (withoutSchedule || day.error) {
+        const note = row.insertCell();
+        note.colSpan = periods.length;
+        note.className = withoutSchedule ? 'no-schedule' : 'schedule-note';
+        note.textContent = withoutSchedule ? 'لا يوجد جدول' : 'تعذّرت القراءة';
+        return;
+      }
+      for (let period = 0; period < periods.length; period += 1) {
+        const lesson = day.periods[period];
+        const cell = row.insertCell();
+        if (lesson) {
+          const subject = document.createElement('span');
+          subject.className = 'schedule-subject';
+          subject.textContent = lesson.subject || 'المادة غير متاحة';
+          cell.append(subject);
+        }
+        cell.append(lesson ? lesson.classroom || 'الفصل غير متاح' : '—');
+      }
+    });
+    return table;
+  }
+
+  async function load() {
+    if (active || !weekField.reportValidity()) return;
+    const operation = new AbortController();
+    active = operation;
+    const { signal } = operation;
+    const sunday = weekStart(weekField.value);
+    weekField.value = sunday;
+    const dates = weekdays.map((_, index) => shiftDate(sunday, index));
+    loadButton.disabled = true;
+    stopButton.hidden = false;
+    printButton.disabled = true;
+    results.replaceChildren();
+    status.textContent = 'جاري قراءة قائمة المعلمين…';
+    const courseList = listSubjectClasses ? listSubjectClasses(AbortSignal.any([signal, AbortSignal.timeout(25000)])).catch(() => []) : [];
+    try {
+      const roster = await school.loadTeachers(AbortSignal.any([signal, AbortSignal.timeout(15000)]));
+      signal.throwIfAborted();
+      const total = roster.teachers.length * dates.length;
+      let phase = 'قراءة جداول الأيام';
+      progress.max = total;
+      progress.value = 0;
+      progress.hidden = false;
+      status.textContent = phase + '…';
+      const teachers = await school.readWeek(roster.teachers, dates, signal, () => {
+        progress.value += 1;
+        status.textContent = `${phase} · ${progress.value} من ${progress.max}…`;
+      }, pending => {
+        phase = 'إعادة جلب الأيام المتعذّرة';
+        progress.max = pending;
+        progress.value = 0;
+        status.textContent = phase + '…';
+      }, { includeSubjects: true });
+      const courseClasses = await courseList;
+      signal.throwIfAborted();
+      school.applySubjectNames(teachers, dates, courseClasses);
+      const hasEighthPeriod = teachers.some(teacher => teacher.days.some(day => day.periods[7]));
+      const periods = hasEighthPeriod ? ordinals : ordinals.slice(0, 7);
+      results.replaceChildren(...teachers.map(teacher => teacherTable(teacher, periods)));
+      const unread = teachers.reduce((sum, teacher) => sum + teacher.days.filter(day => day.error && !day.scheduleMissing).length, 0);
+      const incomplete = roster.incomplete ? ' · قائمة المعلمين قد تكون ناقصة' : '';
+      const missingSubjects = teachers.some(teacher => teacher.days.some(day => day.periods.some(lesson => lesson && !lesson.subject)));
+      status.textContent = `${teachers.length} معلّم · تمت قراءة ${total - unread} من ${total} جدولًا يوميًا${incomplete}${missingSubjects ? ' · لم يظهر اسم المادة في بعض الحصص' : ''}`;
+      printButton.disabled = total === unread;
+    } catch (error) {
+      if (!signal.aborted) status.textContent = error.message || 'تعذّر جلب جداول المعلمين.';
+    } finally {
+      if (active === operation) {
+        active = null;
+        loadButton.disabled = false;
+        stopButton.hidden = true;
+        progress.hidden = true;
+      }
+    }
+  }
+
+  function printSchedules() {
+    if (printButton.disabled) return;
+    const preview = window.open('about:blank', '_blank');
+    if (!preview) {
+      status.textContent = 'اسمح بفتح نافذة الجداول في كروم، ثم اضغط طباعة أو حفظ PDF.';
+      return;
+    }
+    preview.opener = null;
+    const doc = preview.document;
+    doc.documentElement.lang = 'ar';
+    doc.documentElement.dir = 'rtl';
+    doc.title = `جداول المعلمين - ${weekField.value}`;
+    const styles = new preview.CSSStyleSheet();
+    styles.replaceSync(tableStyles + `
+      @page { size: A4 landscape; margin: 10mm; }
+      body { margin: 0; color: #203746; font: 10pt/1.25 Dubai, Arial, sans-serif; }
+      .schedule-sheet { box-sizing: border-box; width: 276mm; margin-inline: auto; }
+      .schedule-heading { margin-bottom: 10pt; border-bottom: 1pt solid #415866; padding-bottom: 5pt; }
+      .schedule-heading h1 { margin: 0; font-size: 16pt; overflow-wrap: anywhere; }
+      .schedule-heading p { margin: 2pt 0 0; }
+      .schedule-sheet-grid { display: grid; gap: 8pt 12pt; align-items: start; }
+      .schedule-sheet-grid.two-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .teacher-schedule { font-size: 9pt; break-inside: avoid; }
+      .teacher-schedule caption { padding: 3pt 5pt; font-size: 10pt; }
+      .teacher-schedule th, .teacher-schedule td { padding: 2.5pt 3pt; }
+      .two-columns .teacher-schedule :is(th, td) { padding-inline: 1.5pt; }
+      .teacher-schedule caption, .teacher-schedule th, .teacher-schedule td { print-color-adjust: exact; }
+      .schedule-print { font: inherit; padding: 4pt 8pt; }
+      @media screen {
+        .schedule-print { margin: 10pt; }
+        .schedule-page { margin: 0 auto 12pt; width: 276mm; }
+      }
+      @media print {
+        .schedule-print { display: none; }
+        .schedule-page { break-inside: avoid; }
+        .schedule-page + .schedule-page { break-before: page; }
+      }
+    `);
+    doc.adoptedStyleSheets = [styles];
+    const printAgain = doc.createElement('button');
+    printAgain.className = 'schedule-print';
+    printAgain.type = 'button';
+    printAgain.textContent = 'طباعة أو حفظ PDF';
+    printAgain.addEventListener('click', () => preview.print());
+    doc.body.replaceChildren(printAgain);
+
+    const tables = [...results.children];
+    const perPage = Number(pageSize.value);
+    const name = schoolField.value.trim();
+    const range = `من ${weekField.value} إلى ${shiftDate(weekField.value, weekdays.length - 1)}`;
+    // A4 landscape has 190 mm of printable height with the chosen margins.
+    const maxHeight = 188 * 96 / 25.4;
+    for (let index = 0; index < tables.length; index += perPage) {
+      const page = doc.createElement('section');
+      page.className = 'schedule-page';
+      const sheet = doc.createElement('div');
+      sheet.className = 'schedule-sheet';
+      const header = doc.createElement('header');
+      header.className = 'schedule-heading';
+      const title = doc.createElement('h1');
+      title.textContent = name || 'جداول المعلمين';
+      const dates = doc.createElement('p');
+      dates.textContent = name ? 'جداول المعلمين · ' + range : range;
+      header.append(title, dates);
+      const grid = doc.createElement('div');
+      grid.className = perPage > 2 ? 'schedule-sheet-grid two-columns' : 'schedule-sheet-grid';
+      grid.append(...tables.slice(index, index + perPage).map(table => doc.importNode(table, true)));
+      sheet.append(header, grid);
+      page.append(sheet);
+      doc.body.append(page);
+
+      const height = sheet.getBoundingClientRect().height;
+      if (height > maxHeight) sheet.style.zoom = maxHeight / height;
+    }
+    preview.print();
+  }
+
+  weekField.addEventListener('change', () => setWeek(weekField.value));
+  get('schedule-prev').addEventListener('click', () => setWeek(shiftDate(weekField.value || weekStart(school.localDate()), -7)));
+  get('schedule-next').addEventListener('click', () => setWeek(shiftDate(weekField.value || weekStart(school.localDate()), 7)));
+  get('schedule-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', stop);
+  stopButton.addEventListener('click', stop);
+  loadButton.addEventListener('click', load);
+  printButton.addEventListener('click', printSchedules);
+
+  return () => dialog.showModal();
+};

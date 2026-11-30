@@ -1,0 +1,525 @@
+(() => {
+  const school = globalThis.TaqareeriSchool;
+  const captions = {
+    async: 'غير متزامن',
+    sync: 'متزامن',
+    prepared: 'محضّر',
+    unprepared: 'غير محضّر',
+  };
+  const countCaptions = { ...captions, prepared: 'معلمون محضّرون', unprepared: 'معلمون غير محضّرين' };
+  const { noSchedule } = school;
+  const host = document.createElement('div');
+  host.id = 'taqareeri-daily-prep';
+  const shadow = host.attachShadow({ mode: 'open' });
+  const styles = new CSSStyleSheet();
+  styles.replaceSync(`
+      :host { all: initial; color: #172c31; font: 14px/1.5 system-ui, sans-serif; }
+      button, input { font: inherit; }
+      button { cursor: pointer; color: #213e42; padding: 8px 14px; border: 1px solid #c9d8d5; border-radius: 8px; background: #fff; }
+      button:hover { border-color: #13796c; }
+      button:disabled { opacity: .5; cursor: default; }
+      button.primary { background: #136b60; color: #fff; border-color: #136b60; }
+      #launch { position: fixed; z-index: 2147483647; bottom: 22px; right: 22px; border-radius: 24px; box-shadow: 0 4px 18px #173c3440; padding: 8px 13px 8px 18px; display: inline-flex; align-items: center; gap: 7px; }
+      .brand-icon { display: block; flex: none; }
+      .brand-title { display: flex; align-items: center; gap: 10px; }
+      .author-credit { margin: 2px 0 0; color: #d3e7e3; font-size: 12px; }
+      dialog { border: 0; padding: 0; width: min(1360px, calc(100vw - 28px)); max-width: none; max-height: 89vh; border-radius: 16px; color: #172c31; background: #f7faf9; box-shadow: 0 16px 70px #10282166; }
+      dialog::backdrop { background: #10282191; }
+      header { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 15px 22px; background: #143c40; color: #fff; }
+      h1 { font-size: 20px; margin: 0; }
+      header button { background: transparent; color: #fff; border-color: #80a8a5; }
+      .body { padding: 16px 22px 22px; }
+      .toolbar { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; }
+      label { font-weight: 650; }
+      input { border: 1px solid #c9d8d5; border-radius: 8px; color: #172c31; background: #fff; padding: 7px 9px; }
+      .pdf-option { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; }
+      .pdf-option input { accent-color: #136b60; margin: 0; }
+      .days { display: flex; flex-wrap: wrap; gap: 6px; margin: 13px 0; }
+      .days button[aria-pressed="true"] { background: #d9f0e8; border-color: #136b60; color: #0f554c; }
+      #status { min-height: 1.5em; margin: 10px 0; }
+      .counts { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+      .badge { display: inline-block; border-radius: 5px; padding: 4px 8px; background: #e8eef0; color: #24474f; }
+      .async, .day-prepared { background: #d9f2e5; color: #155038; }
+      .sync { background: #deecfc; color: #15426e; }
+      .unprepared { background: #fbe2db; color: #802c19; }
+      .warning { background: #f9efd3; color: #694e0e; }
+      .holiday { background: #fff0ae; color: #604600; font-weight: 650; }
+      .audit-section h2 { margin: 15px 0 7px; font-size: 16px; }
+      .audit-table-wrap { overflow-x: auto; }
+      .audit-table { min-width: 550px; table-layout: fixed; }
+      .audit-table :is(th, td) { text-align: center; vertical-align: middle; }
+      .audit-table :is(thead th:first-child, tbody th) { text-align: right; }
+      .audit-table thead th:first-child { width: 61%; }
+      .audit-table thead th:nth-child(2) { width: 14%; }
+      .audit-table .student-without-class > * { background: #fbe2db; color: #802c19; }
+      .no-schedule { background: #fff3e7; color: #a44817; font-weight: 600; }
+      .table-wrap { max-height: 58vh; overflow: auto; border: 1px solid #d4e0dd; border-radius: 10px; }
+      table { width: 100%; min-width: 840px; border-collapse: separate; border-spacing: 0; background: white; text-align: right; }
+      th, td { padding: 8px; border-block-end: 1px solid #d1dddd; border-inline-end: 1px solid #d1dddd; vertical-align: top; }
+      tr > :last-child { border-inline-end: 0; }
+      thead th { position: sticky; top: 0; background: #e9f2ee; z-index: 1; }
+      tbody tr:nth-child(even) { background: #f5faf8; }
+      tbody th { min-width: 125px; font-weight: 650; }
+      .row-number { width: 3em; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .weekly-prep-table :is(th, td) { text-align: center; vertical-align: middle; }
+      .weekly-prep-table :is(.teacher-name, th[scope="row"]) { text-align: right; vertical-align: top; }
+      td small { display: block; margin-top: 3px; }
+      [hidden] { display: none !important; }
+      #services { width: min(460px, calc(100vw - 28px)); }
+      .service-list { display: grid; gap: 10px; }
+      .service-list button { text-align: right; padding: 12px 14px; font-weight: 650; }
+      .service-list small, .week-grid small { display: block; margin-top: 3px; color: #486765; font-weight: 400; }
+      .week-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-top: 12px; }
+      .week-grid button[aria-pressed="true"] { border-color: #136b60; background: #d9f0e8; }
+      .weekly-calendar-options { margin-top: 9px; }
+      .weekly-calendar-options summary { cursor: pointer; color: #136b60; }
+      .weekly-calendar-options .toolbar { margin-top: 8px; }
+      .weekly-progress { margin-top: 12px; }
+      .weekly-progress progress { width: 100%; accent-color: #136b60; }
+      .weekly-progress ol { display: flex; flex-wrap: wrap; gap: 6px 32px; margin: 4px 0; padding-inline-start: 24px; color: #526a6b; }
+      .weekly-progress li[aria-current] { color: #0f554c; font-weight: 700; }
+      .weekly-progress li.done { color: #0f554c; }
+      .weekly-breakdown { margin-top: 5px; font-size: 12px; font-weight: 400; }
+      .weekly-print-subjects { display: none; }
+      .weekly-breakdown summary { color: #136b60; cursor: pointer; }
+      .weekly-breakdown ul { padding-inline-start: 15px; margin-block: 5px 0; }
+      .weekly-breakdown li.sync, .weekly-breakdown li.async { padding: 2px 5px; border-radius: 4px; }
+  `);
+  shadow.adoptedStyleSheets = [styles];
+  const launchIcon = chrome.runtime.getURL('icons/taqareeri-48.png');
+  const servicesIcon = chrome.runtime.getURL('icons/taqareeri-128.png');
+  shadow.innerHTML = `
+    <button id="launch" class="primary" type="button" dir="rtl" aria-haspopup="dialog">
+      <img class="brand-icon" src="${launchIcon}" alt="" width="25" height="25">خدمات تقاريري
+    </button>
+    <dialog id="services" dir="rtl" aria-labelledby="services-title">
+      <header>
+        <div class="brand-title">
+          <img class="brand-icon" src="${servicesIcon}" alt="" width="42" height="42">
+          <div>
+            <h1 id="services-title">خدمات تقاريري</h1>
+            <p class="author-credit">الأداة من إعداد الأستاذ عبدالله جابر الدريبي</p>
+          </div>
+        </div>
+        <button id="services-close" type="button">إغلاق</button>
+      </header>
+      <div class="body service-list">
+        <button id="service-daily" type="button">التحضير اليومي<small>حالة كل حصة في اليوم المختار</small></button>
+        <button id="service-weekly" type="button">تقرير التحضير الأسبوعي<small>إجمالي الحصص ونسبة التحضير لكل معلّم</small></button>
+        <button id="service-comprehensive" type="button">التقرير الأسبوعي الشامل<small>ملخص الأيام وعناصر الدروس لكل معلّم</small></button>
+        <button id="service-weekly-plans" type="button">الخطة الأسبوعية لكل فصل<small>الدروس والأهداف والواجبات مرتبة حسب اليوم</small></button>
+        <button id="service-schedules" type="button">جداول المعلمين<small>المواد والفصول من الأحد إلى الخميس</small></button>
+        <button id="service-data-check" type="button">التحقق من نقص البيانات<small>بيانات الطلاب والمعلمين وجداول الفصول</small></button>
+        <button id="service-student-placement" type="button">تسكين الطلاب في الفصول<small>ربط فصول ملف نور بفصول مدرستي</small></button>
+      </div>
+    </dialog>
+    <dialog id="daily" dir="rtl" aria-labelledby="title">
+      <header><h1 id="title">تحضير معلمي المدرسة</h1><button id="close" type="button">إغلاق</button></header>
+      <section class="body">
+        <div class="toolbar">
+          <label for="date">تاريخ التقرير</label><input id="date" type="date">
+          <button class="primary" id="load" type="button">جلب التقرير</button>
+          <button id="retry-missing" type="button" hidden>إعادة جلب الناقص</button>
+          <button id="cancel" type="button" hidden>إيقاف الجلب</button>
+          <button id="pdf" type="button" disabled>تقرير PDF</button>
+          <label class="pdf-option"><input id="pdf-unprepared" type="checkbox" disabled>غير المحضّر فقط في PDF</label>
+          <button id="export" type="button" disabled>تنزيل CSV</button>
+        </div>
+        <div class="days" aria-label="أيام الأسبوع"></div>
+        <p id="status" role="status"></p>
+        <div id="counts" class="counts" hidden></div>
+        <div id="table" class="table-wrap" hidden>
+          <table><thead><tr><th scope="col" class="row-number">م</th><th scope="col" class="teacher-name">المعلّم</th></tr></thead><tbody></tbody></table>
+        </div>
+      </section>
+    </dialog>`;
+  document.body.append(host);
+
+  const get = id => shadow.getElementById(id);
+  const dialog = get('daily');
+  const services = get('services');
+  const header = shadow.querySelector('thead tr');
+  const body = shadow.querySelector('tbody');
+  const status = get('status');
+  const dateField = get('date');
+  const counts = get('counts');
+  const dayButtons = shadow.querySelector('.days');
+  let controller = null;
+  let current = null;
+
+  const { shiftDate } = school;
+
+  function button(text, action) {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.textContent = text;
+    node.addEventListener('click', action);
+    return node;
+  }
+
+  function selectDate(date) {
+    dateField.value = date;
+    showDays();
+    if (dialog.open && school.weekday(date) < school.weekdays.length) load();
+  }
+
+  function showDays() {
+    const date = dateField.value || school.localDate();
+    const first = shiftDate(date, -school.weekday(date));
+    const buttons = [button('الأسبوع السابق', () => selectDate(shiftDate(date, -7)))];
+    school.weekdays.forEach((label, index) => {
+      const value = shiftDate(first, index);
+      const day = button(label, () => selectDate(value));
+      day.setAttribute('aria-pressed', String(value === date));
+      buttons.push(day);
+    });
+    buttons.push(button('الأسبوع التالي', () => selectDate(shiftDate(date, 7))));
+    dayButtons.replaceChildren(...buttons);
+  }
+
+  function showHeader(size = 7) {
+    const [number, name] = header.cells;
+    header.replaceChildren(number, name);
+    for (const period of school.ordinals.slice(0, size)) {
+      const column = document.createElement('th');
+      column.scope = 'col';
+      column.textContent = `الحصة ${period}`;
+      header.append(column);
+    }
+  }
+
+  function rowNote(row) {
+    if (row.scheduleMissing) return noSchedule;
+    return row.error || (row.periods.some(Boolean) ? '' : noSchedule);
+  }
+
+  function drawRow(node, row, size) {
+    const number = document.createElement('td');
+    number.className = 'row-number';
+    number.textContent = node.sectionRowIndex + 1;
+    const name = document.createElement('th');
+    name.scope = 'row';
+    name.textContent = row.name;
+    node.replaceChildren(number, name);
+    const note = rowNote(row);
+    if (note) {
+      const message = node.insertCell();
+      message.colSpan = size;
+      message.textContent = note;
+      if (!row.error || row.scheduleMissing) message.className = 'no-schedule';
+      return;
+    }
+    for (let index = 0; index < size; index += 1) {
+      const cell = node.insertCell();
+      const lesson = row.periods[index];
+      if (!lesson) {
+        cell.textContent = '—';
+        continue;
+      }
+      if (lesson.state === 'sync' || lesson.state === 'async') {
+        cell.className = `lesson-type ${lesson.state}`;
+        cell.textContent = lesson.classroom || captions.prepared;
+        cell.setAttribute('aria-label', [lesson.classroom, captions[lesson.state]].filter(Boolean).join('، '));
+        continue;
+      }
+      const badge = document.createElement('span');
+      badge.className = `badge ${lesson.state}`;
+      badge.textContent = captions[lesson.state];
+      cell.append(badge);
+      if (lesson.classroom) {
+        const classroom = document.createElement('small');
+        classroom.textContent = lesson.classroom;
+        cell.append(classroom);
+      }
+    }
+  }
+
+  function drawCounts(rows) {
+    const totals = { async: 0, sync: 0, prepared: 0, unprepared: 0 };
+    let empty = 0;
+    for (const row of rows) {
+      if (!row) continue;
+      if (rowNote(row) === noSchedule) {
+        empty += 1;
+        continue;
+      }
+      if (row.error) continue;
+      let hasPrepared = false;
+      let hasUnprepared = false;
+      for (const lesson of row.periods) {
+        if (!lesson) continue;
+        if (lesson.state === 'unprepared') {
+          hasUnprepared = true;
+        } else {
+          hasPrepared = true;
+          if (lesson.state === 'sync' || lesson.state === 'async') totals[lesson.state] += 1;
+        }
+      }
+      if (hasPrepared) totals.prepared += 1;
+      if (hasUnprepared) totals.unprepared += 1;
+    }
+    counts.replaceChildren();
+    for (const [state, caption] of Object.entries(countCaptions)) {
+      const badge = document.createElement('span');
+      badge.className = `badge ${state}`;
+      badge.textContent = `${caption}: ${totals[state]}`;
+      counts.append(badge);
+    }
+    const badge = document.createElement('span');
+    badge.className = 'badge no-schedule';
+    badge.textContent = `معلمون بلا جدول: ${empty}`;
+    counts.append(badge);
+    counts.hidden = false;
+  }
+
+  function updateRow(report, row, index) {
+    report.rows[index] = row;
+    if (row.periods[7] && report.size < 8) {
+      report.size = 8;
+      showHeader(report.size);
+      [...body.rows].forEach((node, rowIndex) => drawRow(node, report.rows[rowIndex]
+        ?? { name: report.teachers[rowIndex].name, error: 'بانتظار الجدول…' }, report.size));
+    } else {
+      drawRow(body.rows[index], row, report.size);
+    }
+    drawCounts(report.rows);
+  }
+
+  function setExports(enabled) {
+    for (const id of ['export', 'pdf', 'pdf-unprepared']) get(id).disabled = !enabled;
+  }
+
+  function summarizeDaily(report, cancelled = false) {
+    const { rows, date, rosterStatus, incomplete } = report;
+    const successful = rows.filter(row => !row.error).length;
+    const seconds = (report.elapsedMs / 1000).toFixed(1);
+    report.result = `تمت قراءة ${successful} من ${rows.length} جدولًا في ${seconds} ثانية · ${date}${incomplete ? ' · قائمة المعلمين قد تكون ناقصة' : ''}`;
+    const reportStatus = rows.every(row => row.dateUnconfirmed)
+      ? `تعذّر تأكيد تاريخ ${date} في جداول مدرستي · 0 من ${rows.length} جدولًا`
+      : report.result;
+    status.textContent = `${reportStatus} · ${rosterStatus}${cancelled ? ' · أوقفت إعادة المحاولة' : ''}`;
+    get('retry-missing').hidden = successful === rows.length;
+    setExports(successful > 0);
+  }
+
+  async function load({ refreshRoster = false } = {}) {
+    controller?.abort();
+    const active = new AbortController();
+    controller = active;
+    const { signal } = active;
+    const date = dateField.value;
+    setExports(false);
+    get('retry-missing').hidden = true;
+    get('cancel').hidden = true;
+    get('table').hidden = true;
+    counts.hidden = true;
+    body.replaceChildren();
+    current = null;
+    if (!date || school.weekday(date) >= school.weekdays.length) {
+      status.textContent = 'اختر يومًا دراسيًا من الأحد إلى الخميس.';
+      return;
+    }
+    const start = performance.now();
+    status.textContent = 'جاري قراءة قائمة المعلمين من مدرستي…';
+    get('cancel').hidden = false;
+    try {
+      const roster = await school.loadTeachers(signal, { refresh: refreshRoster });
+      signal.throwIfAborted();
+      const rosterStatus = roster.cached ? 'قائمة المعلمين من الجلب السابق'
+        : `جلب قائمة المعلمين في ${((performance.now() - start) / 1000).toFixed(2)} ثانية`;
+      const report = { date, teachers: roster.teachers, rows: Array(roster.teachers.length), size: 7,
+        rosterStatus, incomplete: roster.incomplete, elapsedMs: 0 };
+      const { rows } = report;
+      let done = 0;
+      let retryTotal = 0;
+      let retried = 0;
+      showHeader(report.size);
+      for (const teacher of roster.teachers) {
+        const row = body.insertRow();
+        drawRow(row, { name: teacher.name, error: 'بانتظار الجدول…' }, report.size);
+      }
+      get('table').hidden = false;
+      status.textContent = `${rosterStatus} · جاري قراءة جداول ${roster.teachers.length} معلّم…`;
+      await school.readDay(roster.teachers, date, signal, (row, index) => {
+        if (signal.aborted) return;
+        if (rows[index]) retried += 1;
+        else done += 1;
+        updateRow(report, row, index);
+        status.textContent = retryTotal
+          ? `استكمال قراءة الجداول: ${retried} من ${retryTotal}…`
+          : `معالجة الجداول ${done} من ${rows.length}…`;
+      }, total => {
+        retryTotal = total;
+        status.textContent = `جاري إعادة المحاولة لـ ${total} جدولًا…`;
+      });
+      report.elapsedMs = performance.now() - start;
+      current = report;
+      summarizeDaily(report);
+    } catch (error) {
+      if (!signal.aborted) status.textContent = error.message || 'تعذّر تحميل التقرير.';
+    } finally {
+      if (controller === active) {
+        controller = null;
+        get('cancel').hidden = true;
+      }
+    }
+  }
+
+  async function retryMissing() {
+    if (!current || controller) return;
+    const report = current;
+    const missing = report.rows.flatMap((row, index) => row.error ? [index] : []);
+    if (!missing.length) return;
+
+    const active = new AbortController();
+    controller = active;
+    const started = performance.now();
+    let done = 0;
+    let failure = '';
+    get('retry-missing').hidden = true;
+    get('cancel').hidden = false;
+    setExports(false);
+    status.textContent = `استكمال قراءة ${missing.length} جدولًا…`;
+    try {
+      await school.retryDay(missing.map(index => report.teachers[index]), report.date, active.signal, (row, index) => {
+        updateRow(report, row, missing[index]);
+        status.textContent = `استكمال قراءة الجداول: ${++done} من ${missing.length}…`;
+      });
+    } catch (error) {
+      if (!active.signal.aborted) failure = error.message || 'تعذّرت إعادة جلب بعض الجداول.';
+    } finally {
+      if (controller === active) {
+        controller = null;
+        get('cancel').hidden = true;
+        report.elapsedMs += performance.now() - started;
+        summarizeDaily(report, active.signal.aborted);
+        if (failure) status.textContent += ` · ${failure}`;
+      }
+    }
+  }
+
+  function csvCell(value) {
+    let text = String(value ?? '');
+    if (/^\s*[=+@-]/.test(text)) text = "'" + text;
+    return '"' + text.replaceAll('"', '""') + '"';
+  }
+
+  function download() {
+    if (!current) return;
+    const { rows, size, date, incomplete } = current;
+    const lines = [
+      ['التاريخ', 'م', 'المعلّم', ...school.ordinals.slice(0, size), 'حالة القراءة', 'حالة قائمة المعلمين'],
+      ...rows.map((row, rowIndex) => [date, rowIndex + 1, row.name, ...Array.from({ length: size }, (_, index) => {
+        const lesson = row.periods[index];
+        const state = lesson?.state === 'sync' || lesson?.state === 'async' ? 'prepared' : lesson?.state;
+        return state ? [captions[state], lesson.classroom].filter(Boolean).join(' - ') : '';
+      }), rowNote(row) || 'تمت القراءة', incomplete ? 'قد تكون ناقصة' : '']),
+    ];
+    const blob = new Blob(['\uFEFF', lines.map(line => line.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `تحضير-المعلمين-${date}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+  }
+
+  function pdfContent() {
+    const table = get('table').querySelector('table');
+    if (!get('pdf-unprepared').checked) return { table, totals: counts, result: current.result };
+
+    const filteredTable = table.cloneNode(true);
+    const filteredBody = filteredTable.tBodies[0];
+    filteredBody.replaceChildren();
+    let teacherCount = 0;
+    let lessonCount = 0;
+    for (const row of current.rows) {
+      const periods = row.periods.map(lesson => lesson?.state === 'unprepared' ? lesson : null);
+      const unprepared = periods.filter(Boolean).length;
+      if (!unprepared) continue;
+      drawRow(filteredBody.insertRow(), { ...row, periods }, current.size);
+      teacherCount += 1;
+      lessonCount += unprepared;
+    }
+    if (!teacherCount) {
+      const message = filteredBody.insertRow().insertCell();
+      message.colSpan = current.size + 2;
+      message.textContent = 'لا توجد حصص غير محضّرة في الجداول التي تمت قراءتها لهذا اليوم.';
+    }
+
+    const totals = counts.cloneNode(false);
+    const summary = document.createElement('span');
+    summary.textContent = `المعلمون: ${teacherCount} · الحصص غير المحضّرة: ${lessonCount}`;
+    totals.append(summary);
+    return { table: filteredTable, totals, result: `الحصص غير المحضّرة فقط · ${current.result}` };
+  }
+
+  function cancel() {
+    if (!controller) return;
+    controller.abort();
+    get('cancel').hidden = true;
+    status.textContent = 'تم إيقاف الجلب.';
+  }
+
+  const today = school.localDate();
+  dateField.value = shiftDate(today, Math.min(0, 4 - school.weekday(today)));
+  showDays();
+  let openComprehensive;
+  const openDataCheck = globalThis.TaqareeriDataCheck(shadow, school);
+  const openWeekly = globalThis.TaqareeriWeekly(shadow, school, null, openDataCheck.listSubjectClasses);
+  const openSchedules = globalThis.TaqareeriSchedules(shadow, school, openDataCheck.listSubjectClasses);
+  let openPlacement;
+  get('launch').addEventListener('click', () => services.showModal());
+  get('services-close').addEventListener('click', () => services.close());
+  get('service-daily').addEventListener('click', () => {
+    services.close();
+    dialog.showModal();
+    if (!current && !controller) load();
+  });
+  get('service-weekly').addEventListener('click', () => {
+    services.close();
+    openWeekly();
+  });
+  get('service-comprehensive').addEventListener('click', () => {
+    services.close();
+    openComprehensive ??= globalThis.TaqareeriWeekly(shadow, school, globalThis.TaqareeriComprehensive(shadow), openDataCheck.listSubjectClasses);
+    openComprehensive();
+  });
+  let openPlans;
+  get('service-weekly-plans').addEventListener('click', () => {
+    services.close();
+    openPlans ??= globalThis.TaqareeriWeekly(shadow, school, globalThis.TaqareeriWeeklyPlans(shadow, openDataCheck.listPlacementClasses),
+      openDataCheck.listSubjectClasses);
+    openPlans();
+  });
+  get('service-schedules').addEventListener('click', () => {
+    services.close();
+    openSchedules();
+  });
+  get('service-data-check').addEventListener('click', () => {
+    services.close();
+    openDataCheck();
+  });
+  get('service-student-placement').addEventListener('click', () => {
+    services.close();
+    openPlacement ??= globalThis.TaqareeriStudentPlacement(shadow, openDataCheck.listPlacementClasses);
+    openPlacement();
+  });
+  get('load').addEventListener('click', () => load({ refreshRoster: true }));
+  get('retry-missing').addEventListener('click', retryMissing);
+  get('close').addEventListener('click', () => dialog.close());
+  get('cancel').addEventListener('click', cancel);
+  get('pdf').addEventListener('click', () => {
+    if (!current) return;
+    const { table, totals, result } = pdfContent();
+    if (!globalThis.TaqareeriPrint(table, totals, current.date, result)) {
+      status.textContent = 'اسمح بفتح نافذة التقرير في كروم، ثم اضغط تقرير PDF مرة أخرى.';
+    }
+  });
+  get('export').addEventListener('click', download);
+  dialog.addEventListener('close', cancel);
+  dateField.addEventListener('change', () => {
+    showDays();
+    load();
+  });
+})();

@@ -1,0 +1,578 @@
+globalThis.TaqareeriDataCheck = (shadow, school) => {
+  const groups = [
+    { key: 'classes', title: 'جداول الفصول' },
+    { key: 'teachers', title: 'بيانات المعلمين' },
+    { key: 'students', title: 'بيانات الطلاب' },
+  ];
+  const routes = {
+    classes: /^\/(?:schoolstructure|schoolmanagment|timestructure)\/(?:classrooms?|schoolclass(?:es|rooms)?|schoolrooms|classes|classroommanagement|schoolsections)(?:\/|$)/i,
+    teachers: /^\/schoolmanagment\/teachers(?:\/|$)/i,
+    students: /^\/schoolmanagment\/students(?:\/|$)/i,
+  };
+  const timetableRoute = /^\/(?:timestructure\/timetable\/index|schoolmanagment\/lessons\/timetable)\//i;
+  const controls = 'a[href], [data-href], [data-url], [data-link], [data-action-url], [onclick]';
+  const classPagination = '#paginationClassroomId';
+  const nativeClassList = /^\/schoolstructure\/classrooms\/?$/i;
+  const pagination = classPagination + ', .pagination, .pager, .pagedList, .pagination-container, [aria-label*="صفحات"], [aria-label*="pagination" i]';
+  const pageParameter = /^(?:page|pageindex|pagenumber)$/i;
+  const classroomLabel = /^(?:(?:اسم )?الفصل(?: المدرسي| المسند)?|الشعبة|حالة (?:التسكين|الاسناد))$/;
+  const classroomField = /^(?:(?:student|school|assigned)?classroom(?:id|name)?|section(?:id|name)?)$/i;
+  const fields = [
+    ['السجل المدني', /رقم (?:الهوية|السجل المدني|الاقامة)|السجل المدني|^(?:national(?:id(?:number)?|number)|identity(?:id|number)|idnumber|civil(?:id|number)|nin)$/i],
+    ['رقم الجوال', /الجوال|الهاتف المحمول|^(?:mobile(?:number)?|phonenumber|phone|parentmobile|guardianmobile)$/i],
+  ];
+  const normalize = value => String(value ?? '').replace(/[\u064b-\u065f\u0670\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا').replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15)).replace(/\s+/g, ' ').trim();
+  const valueOf = element => element.matches('input, select, textarea') ? element.value : element.textContent;
+  const present = value => !!normalize(value) && !/^(?:[-–—]+|0|null|اختر.*|غير (?:متوفر|محدد|مسند)|لا (?:يوجد|توجد).*)$/i.test(normalize(value));
+  const validMobile = value => /^(?:(?:\+966|00966|966)5\d{8}|05\d{8})$/.test(normalize(value).replace(/[\s()-]/g, ''));
+  const unassignedClass = /^(?:[-–—]+|0+|00000000-0000-0000-0000-000000000000|null|غير (?:مسند|مسكن|متاح|متوفر|محدد)(?: (?:الى (?:فصل|الفصل)|في (?:فصل|الفصل)|ل(?:فصل|لفصل)))?|بدون فصل|بلا فصل|لا (?:يوجد(?: فصل)?|توجد(?: شعبة)?)(?: مسند[ةه]?)?|لم يتم (?:التسكين|تسكين الطالب|تعيينه على فصل))$/i;
+  const noAssignedClass = 'الطالب غير مسند إلى فصل';
+  const dialog = document.createElement('dialog');
+  dialog.dir = 'rtl';
+  dialog.setAttribute('aria-labelledby', 'data-check-title');
+  dialog.innerHTML = '<header><h1 id="data-check-title">التحقق من نقص البيانات</h1><button id="data-check-close" type="button">إغلاق</button></header><section class="body"><div class="toolbar"><button class="primary" id="data-check-start" type="button">بدء التحقق</button><button id="data-check-stop" type="button" hidden>إيقاف التحقق</button><button id="data-check-pdf" type="button" disabled>تقرير PDF</button></div><p id="data-check-status" role="status"></p><div class="counts" id="data-check-counts"></div><div class="audit-sections" id="data-check-result" hidden></div></section>';
+  shadow.append(dialog);
+  const progressBar = document.createElement('progress');
+  progressBar.hidden = true;
+  progressBar.setAttribute('aria-label', 'تقدّم التحقق من بيانات القسم الحالي');
+  progressBar.style.cssText = 'width:100%;accent-color:#136b60;margin-bottom:10px';
+  const get = id => dialog.querySelector('#' + id);
+  const status = get('data-check-status');
+  status.after(progressBar);
+  const result = get('data-check-result');
+  const counts = get('data-check-counts');
+  const start = get('data-check-start');
+  const stop = get('data-check-stop');
+  const pdf = get('data-check-pdf');
+  let active = null;
+
+  function reportSection(group, rows) {
+    const section = document.createElement('section');
+    section.className = 'audit-section';
+    const title = document.createElement('h2');
+    title.textContent = group.title;
+    const scroller = document.createElement('div');
+    scroller.className = 'audit-table-wrap';
+    const table = document.createElement('table');
+    table.className = 'audit-table';
+    table.setAttribute('aria-label', group.title);
+    table.innerHTML = '<thead><tr><th scope="col">الاسم أو الفصل</th><th scope="col">الحالة</th><th scope="col">نتيجة التحقق</th></tr></thead><tbody></tbody>';
+    const body = table.tBodies[0];
+    for (const [name, state, note] of rows) {
+      const line = body.insertRow();
+      if (group.key === 'students' && state === 'نقص') line.className = 'student-without-class';
+      const label = document.createElement('th');
+      label.scope = 'row';
+      label.textContent = name;
+      line.append(label);
+      line.insertCell().textContent = state;
+      line.insertCell().textContent = note;
+    }
+    if (!body.rows.length) {
+      const message = body.insertRow().insertCell();
+      message.colSpan = 3;
+      message.textContent = 'لم تظهر مشاكل مؤكدة في الحقول التي أمكن التحقق منها';
+    }
+    scroller.append(table);
+    section.append(title, scroller);
+    return section;
+  }
+
+  function link(control, base) {
+    const values = ['data-href', 'data-url', 'data-link', 'data-action-url', 'href'].map(attribute => control.getAttribute(attribute));
+    for (const [, value] of (control.getAttribute('onclick') ?? '').matchAll(/['"]([^'"]+)['"]/g)) values.push(value);
+    for (const value of values.filter(Boolean)) {
+      const url = URL.parse(value, base);
+      if (url?.origin === location.origin && !url.username && !url.password && url.pathname !== '/' && !value.startsWith('#')) {
+        url.hash = '';
+        return url;
+      }
+    }
+    return null;
+  }
+
+  function detailLink(group, target, source, control) {
+    if (target.pathname === source.pathname) return false;
+    if (group === 'classes') return timetableRoute.test(target.pathname);
+    const route = routes[group];
+    if (!route.test(target.pathname)) return false;
+    const parts = target.pathname.replace(route, '').split('/').filter(Boolean);
+    const action = /^(?:details?|view|edit|index|studentdetails|teacherdetails|editstudent|editteacher)$/i;
+    const readAction = action.test(parts[0] ?? '');
+    if (readAction) parts.shift();
+    if (parts.length !== (group === 'students' ? 2 : 1) && !(readAction && parts.length === 1)) return false;
+    const label = normalize([control.textContent, control.title, control.getAttribute('aria-label')].filter(Boolean).join(' '));
+    if (/حذف|ازالة|الغاء|نقل|تعطيل|delete|remove|disable|transfer/i.test(label)) return false;
+    return parts.every(part => /^(?:\d+|[a-z0-9%+_=.~-]{8,})$/i.test(part)
+      && !/^(?:delete|remove|deactivate|disable|transfer|reset|delete.+|remove.+|disable.+|transfer.+)$/i.test(part));
+  }
+
+  async function read(url, signal, verifiedListPath = '', samePath = false) {
+    const response = await fetch(url, { credentials: 'same-origin', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
+    const actual = URL.parse(response.url);
+    if (!response.ok || actual?.origin !== location.origin
+        || (samePath && actual.pathname.replace(/\/$/, '').toLowerCase() !== url.pathname.replace(/\/$/, '').toLowerCase())
+        || (actual.pathname !== verifiedListPath && ![...Object.values(routes), timetableRoute].some(route => route.test(actual.pathname)))) throw Error('تعذّرت قراءة الصفحة');
+    return new DOMParser().parseFromString(await response.text(), 'text/html');
+  }
+
+  async function liveClassList(url, signal) {
+    const frame = document.createElement('iframe');
+    frame.className = 'taqareeri-schedule-frame';
+    frame.title = 'قراءة الفصول المدرسية';
+    frame.tabIndex = -1;
+    frame.setAttribute('aria-hidden', 'true');
+    frame.src = url.href;
+    document.body.append(frame);
+    try {
+      const snapshots = [];
+      const visited = new Set();
+      for (let page = 1; page <= 200; page += 1) {
+        const deadline = performance.now() + 7000;
+        let next = null;
+        let loaded = false;
+        let stableSignature = '';
+        let stableSince = 0;
+        while (performance.now() < deadline) {
+          signal.throwIfAborted();
+          const doc = frame.contentDocument;
+          const current = URL.parse(doc?.URL ?? '');
+          if (current?.origin === location.origin && routes.classes.test(current.pathname) && doc.readyState !== 'loading') {
+            const links = [...doc.querySelectorAll(controls)].map(node => link(node, current))
+              .filter(target => target && timetableRoute.test(target.pathname));
+            const signature = [...new Set(links.map(target => target.href))].sort().join('\n');
+            const pager = doc.querySelector(classPagination);
+            const pagerLabels = [...pager?.querySelectorAll('a, button, [role="button"]') ?? []]
+              .map(node => normalize(node.textContent)).join('|');
+            const pageState = signature + '|' + pagerLabels;
+            if (pageState !== stableSignature) {
+              stableSignature = pageState;
+              stableSince = performance.now();
+            }
+            const settlingTime = pagerLabels ? 350 : 1800;
+            if (signature && !visited.has(signature) && performance.now() - stableSince >= settlingTime) {
+              visited.add(signature);
+              snapshots.push({ doc: doc.cloneNode(true), url: current });
+              next = nextClassControl(doc, current, page);
+              loaded = true;
+              break;
+            }
+          }
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+        if (!loaded) return { snapshots, incomplete: true };
+        if (!next) return { snapshots, incomplete: false };
+        if (page < 200) next.click();
+      }
+      return { snapshots, incomplete: true };
+    } finally {
+      frame.remove();
+    }
+  }
+
+  function nextClassControl(doc, url, page = 1) {
+    const livePager = doc.querySelector(classPagination);
+    const pagers = livePager ? [livePager] : [...doc.querySelectorAll(pagination)];
+    const elements = [...new Set(pagers.flatMap(pager => [...pager.querySelectorAll('a, button, [role="button"]')]))];
+    function markedWithinPager(node, selector) {
+      const marker = node.closest(selector);
+      return !!marker && node.closest(pagination)?.contains(marker);
+    }
+    const disabled = node => markedWithinPager(node, '.disabled, [disabled], [aria-disabled="true"], [hidden]')
+      || doc.defaultView?.getComputedStyle(node).pointerEvents === 'none';
+    const enabled = elements.filter(node => !disabled(node));
+    const isCurrent = node => markedWithinPager(node, '.active, [aria-current="page"], [aria-selected="true"]');
+    const current = enabled.find(isCurrent);
+    const number = Number(normalize(current?.textContent)) || page;
+    const candidates = enabled.filter(node => !isCurrent(node));
+    const numbered = candidates.find(node => normalize(node.textContent) === String(number + 1));
+    const last = livePager && [...livePager.querySelectorAll('a, button, [role="button"]')]
+      .find(node => /^(?:الاخير|last)$/i.test(normalize(node.textContent)));
+    const forward = numbered ?? candidates.find(node => {
+      const label = [node.getAttribute('aria-label'), node.title, node.textContent].map(normalize);
+      return node.matches('[rel="next"], .next a, .next button, a.next, button.next')
+        || label.some(value => /^(?:التالي|الصفحة التالية|next|next page)$/i.test(value));
+    });
+    const target = forward && link(forward, url);
+    if (forward?.closest(classPagination) && ![...target?.searchParams.keys() ?? []].some(key => pageParameter.test(key))) {
+      if (numbered || !last || !disabled(last)) return forward;
+      return null;
+    }
+    return forward && (!target || target.pathname !== url.pathname || target.href === url.href) ? forward : null;
+  }
+
+  function classCard(control) {
+    for (let block = control.parentElement; block && block.tagName !== 'BODY'; block = block.parentElement) {
+      const titles = [...block.querySelectorAll('h2,h3,h4,h5,h6,.card-title,[data-classroom-name]')]
+        .filter(node => /المرحلة|الصف|الفصل/.test(normalize(node.textContent)));
+      if (titles.length === 1) return titles[0];
+      if (titles.length > 1) break;
+    }
+    return null;
+  }
+
+  function formFields(doc) {
+    const values = new Map();
+    function add(label, value) {
+      const field = fields.find(([, pattern]) => pattern.test(normalize(label)));
+      if (!field) return;
+      const current = values.get(field[0]) ?? [];
+      current.push(value);
+      values.set(field[0], current);
+    }
+    for (const element of doc.querySelectorAll('input:not([type="hidden"]):not([type="password"]), select, textarea')) {
+      const label = [...element.labels ?? []].map(node => node.textContent).join(' ');
+      const keys = [label, element.getAttribute('aria-label'), element.name?.split('.').at(-1), element.id];
+      const key = keys.find(key => fields.some(([, pattern]) => pattern.test(normalize(key))));
+      if (key) add(key, valueOf(element));
+    }
+    for (const label of doc.querySelectorAll('dt, th, label:not([for])')) {
+      if (label.nextElementSibling && !label.querySelector('input,select,textarea')) add(label.textContent, valueOf(label.nextElementSibling));
+    }
+    return values;
+  }
+
+  function studentClass(root) {
+    if (!root) return null;
+    const values = [];
+    const isLabel = text => classroomLabel.test(normalize(text).replace(/\s*[:：*]\s*$/, ''));
+    const table = root.matches?.('tr') ? root.closest('table') : null;
+    const headers = table?.tHead?.rows[0]?.cells ?? table?.rows[0]?.cells;
+    if (headers && headers.length === root.cells.length && [...headers].every(cell => cell.colSpan === 1 && cell.rowSpan === 1)
+        && [...root.cells].every(cell => cell.colSpan === 1 && cell.rowSpan === 1)) {
+      for (const [index, cell] of [...headers].entries()) {
+        if (cell.tagName === 'TH' && isLabel(cell.textContent)) values.push(root.cells[index].textContent);
+      }
+    }
+    for (const element of root.querySelectorAll('input, select, textarea')) {
+      const keys = [element.name?.split('.').at(-1), element.id];
+      const named = keys.some(key => classroomField.test(key ?? ''));
+      if (named || (element.type !== 'hidden' && (isLabel(element.getAttribute('aria-label'))
+          || [...element.labels ?? []].some(label => isLabel(label.textContent))))) {
+        if (element.matches('select')) {
+          const option = element.selectedOptions[0];
+          if (option) values.push(/^(?:اختر|اختيار)(?:\s|$)/.test(normalize(option.textContent)) ? '' : option.value);
+        } else {
+          values.push(element.value);
+        }
+      }
+    }
+    for (const element of root.querySelectorAll('dd, dt, li, p, div, span, strong, b, label, td, th')) {
+      const text = normalize(element.textContent);
+      const separator = text.search(/[:：]/);
+      if (separator >= 0 && isLabel(text.slice(0, separator))) {
+        // A label may share its container with the group and student status.
+        const value = text.slice(separator + 1).split(/\s*(?:اسم (?:مجموعة|المجموعة)[^:：]*|حالة الطالب|(?:اسم )?الصف)\s*[:：]/)[0].trim();
+        if ((value || element.matches('p, div, li, dd, td'))
+            && !element.querySelector('input, select, textarea')) values.push(value);
+      }
+      if (isLabel(text) && element.nextElementSibling
+          && element.matches('dt, th, label:not([for]), span, strong, b')) {
+        const next = element.nextElementSibling;
+        if (!next.matches('input, select, textarea') && !next.querySelector('input, select, textarea')
+            && !/[:：]/.test(next.textContent)) values.push(next.textContent);
+      }
+    }
+    const known = values.map(value => normalize(value.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')))
+      .filter(value => !/^(?:تعذر.*|غير معروف|لم يتم التحقق)$/.test(value));
+    if (known.some(value => value && !unassignedClass.test(value))) return true;
+    return known.length ? false : null;
+  }
+
+  function inspect(group, doc, listedClass) {
+    if (group === 'classes') {
+      const grid = [...doc.querySelectorAll('table')].find(table =>
+        [...table.rows].some(row => [...row.cells].filter(cell => /^(?:الحص[ةه]|حص[ةه])\s+/.test(normalize(cell.textContent))).length >= 2));
+      if (!grid) {
+        if (/(?:لا يوجد جدول|لا توجد حصص مسندة)/.test(normalize(doc.body.textContent))) return ['نقص', 'لا يوجد جدول'];
+        return ['غير متحقق', 'تعذّر التحقق من خانات جدول الفصل'];
+      }
+      const isPeriod = cell => /^(?:الحص[ةه]|حص[ةه])\s+/.test(normalize(cell.textContent));
+      const header = [...grid.rows].find(row => [...row.cells].filter(isPeriod).length >= 2);
+      const columns = [...header.cells].flatMap((cell, index) => isPeriod(cell) ? [index] : []);
+      const days = [...grid.rows].filter(row => [...row.cells].some(cell =>
+        school.weekdays.some(day => normalize(day) === normalize(cell.textContent))));
+      const entries = days.flatMap(row => columns.map(index =>
+        row.cells.length === header.cells.length && [...row.cells].every(cell => cell.colSpan === 1 && cell.rowSpan === 1)
+          ? row.cells[index] : null));
+      let assigned = 0;
+      let gaps = 0;
+      const emptySlot = /^(?:[-–—]+|لا (?:يوجد|توجد) (?:حصة|معلم|مادة)(?: مسند(?:ة)?)?|غير مسند(?:ة)?)$/;
+      for (const cell of entries) {
+        if (!cell) continue;
+        const text = normalize(cell.textContent);
+        const teacher = text.match(/(?:^|\s)(?:اسم )?المعلم\s*[:：]\s*([^:：]+?)(?=\s+(?:تغيير|اختيار|تعديل)\s+معلم|$)/)?.[1];
+        const select = cell.querySelector('select');
+        const option = select?.selectedOptions[0];
+        if ((present(teacher) && !emptySlot.test(normalize(teacher)))
+            || (option && present(option.value) && present(option.textContent) && !emptySlot.test(normalize(option.textContent)))
+            || (!select && present(text) && !emptySlot.test(text) && !/^(?:المعلم|اسم المعلم)\s*[:：]?$/.test(text))) {
+          assigned += 1;
+        } else if (emptySlot.test(text) || (select && !select.disabled && option && /^(?:اختر|اختيار) (?:المادة|المقرر)/.test(normalize(option.textContent)))) {
+          gaps += 1;
+        }
+      }
+      if (gaps) return ['للمراجعة', 'خانات بلا حصة مسندة: ' + gaps];
+      return assigned && assigned === entries.length ? ['مكتمل', 'خانات الجدول المقروءة ممتلئة']
+        : ['غير متحقق', 'تعذّر التحقق من بعض خانات جدول الفصل'];
+    }
+    const values = doc ? formFields(doc) : new Map();
+    const issues = [];
+    const unavailable = [];
+    const assigned = group === 'students' ? listedClass ?? (doc ? studentClass(doc) : null) : null;
+    if (group === 'students') {
+      if (assigned === null) unavailable.push('الفصل');
+      if (assigned === false) issues.push(noAssignedClass);
+    }
+    for (const [field] of fields) {
+      const entries = values.get(field);
+      if (!entries) unavailable.push(field);
+      else if (!entries.some(present)) issues.push(field + ' ناقص');
+      else if (field === 'رقم الجوال' && entries.filter(present).some(value => !validMobile(value))) issues.push('صيغة رقم الجوال تحتاج مراجعة');
+    }
+    if (issues.length) return [assigned === false ? 'نقص' : 'للمراجعة', issues.join(' · '), unavailable];
+    if (unavailable.length) return ['غير متحقق', 'تعذّر التحقق من: ' + unavailable.join('، '), unavailable];
+    return ['مكتمل', 'الحقول المفحوصة مكتملة', unavailable];
+  }
+
+  async function discoverRecords(group, signal, classroomStudents = false) {
+    const route = routes[group];
+    const base = new URL(location.href);
+    const schoolKey = url => [...url.searchParams].find(([key]) => key.toLowerCase() === 'schoolid')?.[1];
+    const selectedSchool = schoolKey(base);
+    const scopeMatches = url => !selectedSchool || !schoolKey(url) || schoolKey(url) === selectedSchool;
+    const classesLabel = /^(?:الفصول المدرسية|الفصول والبرامج الدراسية|ادارة الفصول(?: المدرسية)?)$/;
+    const isClassesPage = group === 'classes' && ([...document.querySelectorAll('h1,h2,h3')].some(node => classesLabel.test(normalize(node.textContent)))
+      || classesLabel.test(normalize(document.title.split('|').at(-1))));
+    const nav = [...document.querySelectorAll(controls)].filter(control => !control.closest('tr') && !control.closest(pagination))
+      .flatMap(control => {
+        const url = link(control, base);
+        const label = [control.textContent, control.title, control.getAttribute('aria-label')].some(value => classesLabel.test(normalize(value)));
+        return url && scopeMatches(url) && (route.test(url.pathname) || (group === 'classes' && label)) ? [url] : [];
+      });
+    const list = route.test(base.pathname) || isClassesPage ? base : nav.find(url => selectedSchool && schoolKey(url) === selectedSchool)
+      ?? nav[0] ?? new URL(group === 'classes' ? '/SchoolStructure/ClassRooms' : '/SchoolManagment/' + group, base);
+    if (selectedSchool && !schoolKey(list)) list.searchParams.set('SchoolId', selectedSchool);
+    const records = new Map();
+    const pages = new Map([[list.href, list]]);
+    const seen = new Set();
+    let incomplete = false;
+    while (pages.size && seen.size < 200) {
+      const [href, url] = pages.entries().next().value;
+      pages.delete(href);
+      seen.add(href);
+      let snapshots = [];
+      if (group === 'classes' && nativeClassList.test(url.pathname)
+          && ![...url.searchParams.keys()].some(key => pageParameter.test(key))) {
+        const live = await liveClassList(url, signal);
+        snapshots = live.snapshots;
+        incomplete ||= live.incomplete;
+      }
+      if (!snapshots.length) {
+        let doc;
+        try { doc = href === base.href ? document : await read(url, signal, list.pathname); } catch {
+          signal.throwIfAborted();
+          incomplete = true;
+          continue;
+        }
+        snapshots = [{ doc, url }];
+        if (group === 'classes' && routes.classes.test(url.pathname) && !nativeClassList.test(url.pathname) &&
+            (nextClassControl(doc, url) || ![...doc.querySelectorAll(controls)].some(node => detailLink(group, link(node, url) ?? url, url, node)))) {
+          const live = await liveClassList(url, signal);
+          if (live.snapshots.length) snapshots = live.snapshots;
+          incomplete ||= live.incomplete;
+        }
+      }
+      for (const { doc: pageDoc, url: pageUrl } of snapshots) {
+        for (const control of pageDoc.querySelectorAll(controls)) {
+          const target = link(control, pageUrl);
+          if (!target || !scopeMatches(target)) continue;
+          const hasPageParameter = [...target.searchParams.keys()].some(key => pageParameter.test(key));
+          if (control.closest(pagination) || (group === 'classes' && target.pathname === pageUrl.pathname && hasPageParameter)) {
+            if (group === 'classes' && (!hasPageParameter || target.pathname !== pageUrl.pathname)) continue;
+            if (!control.closest('.disabled, [disabled], [aria-disabled="true"]')
+                && (route.test(target.pathname) || target.pathname === list.pathname)) {
+              if (selectedSchool && !schoolKey(target)) target.searchParams.set('SchoolId', selectedSchool);
+              if (group === 'classes') {
+                const semester = [...pageUrl.searchParams].find(([key]) => key.toLowerCase() === 'semesterid')?.[1];
+                if (semester && ![...target.searchParams.keys()].some(key => key.toLowerCase() === 'semesterid')) {
+                  target.searchParams.set('SemesterId', semester);
+                }
+              }
+              if (!seen.has(target.href)) pages.set(target.href, target);
+            }
+            continue;
+          }
+          const row = (group === 'students' && control.closest('tr, .card, .box, [data-student-name]'))
+            || control.closest('tr, .card, .box, li, [data-student-name], [data-teacher-name], [data-classroom-name]');
+          const matchesRecord = classroomStudents ? /^\/SchoolStructure\/ClassRooms\/Students\/[^/]+\/?$/i.test(target.pathname)
+            : detailLink(group, target, pageUrl, control);
+          if (!matchesRecord || records.has(target.href)) continue;
+          const classTitle = group === 'classes' ? classCard(control) : null;
+          if (!row && !classTitle) continue;
+          const heading = row?.closest('table')?.tHead?.rows[0];
+          const nameIndex = heading ? [...heading.cells].findIndex(cell => {
+            const label = normalize(cell.textContent);
+            return /^(?:الاسم(?: الكامل)?|اسم (?:الطالب|المعلم|الفصل))$/.test(label)
+              || (group === 'classes' && label === 'الفصل');
+          }) : -1;
+          const name = normalize(classTitle?.dataset.classroomName || classTitle?.textContent || row?.dataset.studentName || row?.dataset.teacherName || row?.dataset.classroomName
+            || row?.cells?.[nameIndex]?.textContent || row?.querySelector('[data-name], .card-title, h3, h4, h5')?.textContent
+            || [...row?.querySelectorAll('td') ?? []].find(cell => /\p{L}/u.test(cell.textContent))?.textContent);
+          if (name) records.set(target.href, { name, url: target, listedClass: group === 'students' ? studentClass(row) : null });
+        }
+      }
+    }
+    return { records: [...records.values()], incomplete: incomplete || !!pages.size || !records.size };
+  }
+
+  async function collect(group, signal, progress) {
+    const { records: jobs, incomplete } = await discoverRecords(group, signal);
+    const rows = [];
+    let index = 0;
+    let completed = 0;
+    let readCount = 0;
+    await Promise.all(Array.from({ length: Math.min(6, jobs.length) }, async () => {
+      while (index < jobs.length) {
+        signal.throwIfAborted();
+        const position = index++;
+        const { name, url, listedClass } = jobs[position];
+        try {
+          rows[position] = [name, ...inspect(group, await read(url, signal), listedClass)];
+          readCount += 1;
+        } catch {
+          signal.throwIfAborted();
+          rows[position] = listedClass === false ? [name, ...inspect(group, null, listedClass)]
+            : [name, 'غير متحقق', 'تعذّرت قراءة السجل'];
+        }
+        progress(++completed, jobs.length);
+      }
+    }));
+    if (incomplete) rows.push(['—', 'غير متحقق', 'تغطية القسم ناقصة. افتح صفحة الإدارة التابعة للمدرسة ثم أعد التحقق.']);
+    return { rows, readCount, incomplete };
+  }
+
+  start.addEventListener('click', async () => {
+    if (active) return;
+    const operation = new AbortController();
+    active = operation;
+    start.disabled = pdf.disabled = true;
+    stop.hidden = false;
+    progressBar.hidden = false;
+    result.hidden = true;
+    result.replaceChildren();
+    counts.replaceChildren();
+    try {
+      let totalRead = 0;
+      let incompleteSections = 0;
+      for (const group of groups) {
+        progressBar.removeAttribute('value');
+        status.textContent = 'جاري قراءة ' + group.title + '…';
+        const { rows, readCount, incomplete } = await collect(group.key, operation.signal, (done, total) => {
+          progressBar.max = total;
+          progressBar.value = done;
+          status.textContent = group.title + ' · ' + done + ' من ' + total;
+        });
+        totalRead += readCount;
+        if (incomplete || rows.some(row => row[1] === 'غير متحقق' || row[3]?.length)) incompleteSections += 1;
+        const summary = document.createElement('span');
+        summary.className = 'badge';
+        const reviewCount = rows.filter(row => row[1] === 'نقص' || row[1] === 'للمراجعة').length;
+        summary.textContent = group.title + ' · قُرئ: ' + readCount + ' · للمراجعة: ' + reviewCount;
+        if (group.key === 'students') {
+          const unverified = rows.filter(row => row[1] === 'غير متحقق' || row[3]?.length);
+          if (unverified.length) {
+            const fieldsNotRead = [...new Set(unverified.flatMap(row => row[3] ?? []))];
+            const message = document.createElement('span');
+            message.className = 'badge warning';
+            message.textContent = 'بيانات الطلاب · تحقق غير مكتمل في ' + unverified.length + ' نتيجة'
+              + (fieldsNotRead.length ? ' · حقول تعذّرت قراءتها: ' + fieldsNotRead.join('، ') : '');
+            counts.append(message);
+          }
+        }
+        counts.append(summary);
+        const visibleRows = group.key === 'students'
+          ? rows.filter(([, state]) => state === 'للمراجعة' || state === 'نقص') : rows;
+        result.append(reportSection(group, visibleRows));
+      }
+      status.textContent = totalRead === 0 ? 'لم تُقرأ أي سجلات من مدرستي.' : incompleteSections
+        ? 'تمت قراءة ' + totalRead + ' سجلًا · التغطية ناقصة في ' + incompleteSections + ' من الأقسام.'
+        : 'تمت قراءة ' + totalRead + ' سجلًا في الأقسام الثلاثة.';
+    } catch (error) {
+      status.textContent = operation.signal.aborted ? 'تم إيقاف التحقق. النتائج المعروضة جزئية.' : 'تعذّر استكمال التحقق.';
+    } finally {
+      active = null;
+      start.disabled = false;
+      stop.hidden = true;
+      progressBar.hidden = true;
+      pdf.disabled = result.hidden = !result.childElementCount;
+    }
+  });
+  stop.addEventListener('click', () => active?.abort());
+  dialog.addEventListener('close', () => active?.abort());
+  get('data-check-close').addEventListener('click', () => dialog.close());
+  pdf.addEventListener('click', () => {
+    if (!globalThis.TaqareeriPrint(result, counts, school.localDate(), status.textContent, 'تقرير التحقق من نقص البيانات')) {
+      status.textContent = 'اسمح بفتح نافذة التقرير في كروم.';
+    }
+  });
+  async function listSubjectClasses(signal) {
+    const { records } = await discoverRecords('classes', signal);
+    const results = [];
+    let cursor = 0;
+    await Promise.all(Array.from({ length: Math.min(4, records.length) }, async () => {
+      while (cursor < records.length && !signal.aborted) {
+        const { name, url } = records[cursor++];
+        try {
+          const doc = await read(url, AbortSignal.any([signal, AbortSignal.timeout(8500)]), '', true);
+          const options = new Map();
+          const slots = new Map();
+          for (const table of doc.querySelectorAll('table')) {
+            const header = [...table.rows].map(row => [...row.cells].map(cell => school.ordinals
+              .findIndex(period => normalize('الحصة ' + period) === normalize(cell.textContent))))
+              .find(columns => columns.filter(slot => slot !== -1).length >= 2);
+            if (!header) continue;
+            for (const row of table.rows) {
+              if (row.cells.length !== header.length) continue;
+              const day = school.weekdays.findIndex(value => [...row.cells].some(cell => normalize(cell.textContent) === normalize(value)));
+              if (day === -1) continue;
+              header.forEach((slot, column) => {
+                const cell = row.cells[column];
+                if (slot === -1) return;
+                const selects = [...cell.querySelectorAll('select')];
+                const subjectSelects = selects.filter(node => /subject|course|مادة|مقرر/i.test(
+                  [node.name, node.id, node.getAttribute('aria-label')].join(' ')));
+                const select = subjectSelects.length === 1 ? subjectSelects[0] : selects.length === 1 ? selects[0] : null;
+                const course = option => present(option?.value) && present(option?.textContent) ? option.textContent.trim() : '';
+                for (const option of select?.options ?? []) {
+                  const subject = course(option);
+                  if (subject) options.set(option.value.trim() + '\u0000' + subject, [option.value.trim(), subject]);
+                }
+                const declared = cell.querySelector('[data-subject-name], [data-course-name]');
+                const subject = course(select?.selectedOptions[0]) || (declared?.getAttribute('data-subject-name')
+                  ?? declared?.getAttribute('data-course-name') ?? '').trim();
+                if (!present(subject)) return;
+                const declaredId = declared?.getAttribute('data-subject-id') ?? declared?.getAttribute('data-course-id');
+                if (declaredId && !select) options.set(declaredId + '\u0000' + subject, [declaredId, subject]);
+                const heading = [...cell.querySelectorAll('strong, b, label')].find(node => /^(?:اسم )?المعلم\s*[:：]?$/.test(normalize(node.textContent)));
+                const teacherText = heading?.parentElement?.textContent ?? [...cell.childNodes]
+                  .filter(node => node !== select && !node.contains(select)).map(node => node.textContent).join(' ');
+                const teacher = normalize(teacherText).match(/(?:^|\s)(?:اسم )?المعلم\s*[:：]\s*(.+?)(?:\s+(?:تغيير|تعديل|اختيار|تقييم|عرض)\s+(?:ال)?معلم|$)/)?.[1] ?? '';
+                const subjectId = course(select?.selectedOptions[0]) ? select.value.trim() : declaredId;
+                slots.set(`${day}:${slot}`, { subject, subjectId, teacher });
+              });
+            }
+          }
+          if (options.size || slots.size) results.push({ name, options: [...options.values()], slots });
+        } catch { /* An unavailable class grid leaves its subject names unresolved. */ }
+      }
+    }));
+    return results;
+  }
+
+  return Object.assign(() => dialog.showModal(), {
+    listPlacementClasses: signal => discoverRecords('classes', signal, true),
+    listSubjectClasses,
+  });
+};

@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "تقاريري | متابعة التحضير",
+  "version": "0.5.49",
+  "description": "تقارير التحضير اليومية والأسبوعية لمعلمي المدرسة الحالية في مدرستي.",
+  "icons": {
+    "16": "icons/taqareeri-16.png",
+    "32": "icons/taqareeri-32.png",
+    "48": "icons/taqareeri-48.png",
+    "128": "icons/taqareeri-128.png"
+  },
+  "action": {
+    "default_title": "تقاريري",
+    "default_icon": {
+      "16": "icons/taqareeri-16.png",
+      "32": "icons/taqareeri-32.png"
+    }
+  },
+  "permissions": ["storage"],
+  "host_permissions": ["https://sites.google.com/*", "https://drive.google.com/*", "https://drive.usercontent.google.com/*"],
+  "background": { "service_worker": "weekly-calendar.js" },
+  "web_accessible_resources": [
+    {
+      "resources": ["icons/taqareeri-48.png", "icons/taqareeri-128.png"],
+      "matches": ["https://schools.madrasati.sa/*"]
+    }
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://schools.madrasati.sa/*"],
+      "js": ["calendar-bridge.js"],
+      "all_frames": true,
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://schools.madrasati.sa/*"],
+      "js": ["school.js", "print.js", "weekly.js", "weekly-components.js", "weekly-comprehensive.js", "weekly-plans.js", "schedules.js", "data-check.js", "placement-workbook.js", "placement-platform.js", "student-placement.js", "report.js"],
+      "css": ["launcher.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
