@@ -69,6 +69,9 @@
       .service-list { display: grid; gap: 10px; }
       .service-list button { text-align: right; padding: 12px 14px; font-weight: 650; }
       .service-list small, .week-grid small { display: block; margin-top: 3px; color: #486765; font-weight: 400; }
+      #update-indicator { width: 8px; height: 8px; border-radius: 50%; background: #ffce6a; }
+      #release-update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px; }
+      #release-download { color: #0b5147; font-weight: 650; }
       .week-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-top: 12px; }
       .week-grid button[aria-pressed="true"] { border-color: #136b60; background: #d9f0e8; }
       .weekly-calendar-options { margin-top: 9px; }
@@ -91,6 +94,7 @@
   shadow.innerHTML = `
     <button id="launch" class="primary" type="button" dir="rtl" aria-haspopup="dialog">
       <img class="brand-icon" src="${launchIcon}" alt="" width="25" height="25">خدمات تقاريري
+      <span id="update-indicator" hidden aria-hidden="true"></span>
     </button>
     <dialog id="services" dir="rtl" aria-labelledby="services-title">
       <header>
@@ -104,6 +108,10 @@
         <button id="services-close" type="button">إغلاق</button>
       </header>
       <div class="body service-list">
+        <div id="release-update" class="badge" hidden>
+          <span id="release-status" role="status"></span>
+          <a id="release-download" target="_blank" rel="noopener noreferrer">تنزيل التحديث</a>
+        </div>
         <button id="service-daily" type="button">التحضير اليومي<small>حالة كل حصة في اليوم المختار</small></button>
         <button id="service-weekly" type="button">تقرير التحضير الأسبوعي<small>إجمالي الحصص ونسبة التحضير لكل معلّم</small></button>
         <button id="service-comprehensive" type="button">التقرير الأسبوعي الشامل<small>ملخص الأيام وعناصر الدروس لكل معلّم</small></button>
@@ -469,7 +477,26 @@
   const openWeekly = globalThis.TaqareeriWeekly(shadow, school, null, openDataCheck.listSubjectClasses);
   const openSchedules = globalThis.TaqareeriSchedules(shadow, school, openDataCheck.listSubjectClasses);
   let openPlacement;
-  get('launch').addEventListener('click', () => services.showModal());
+  async function checkRelease() {
+    const release = await chrome.runtime.sendMessage({ type: 'taqareeri:check-release' }).catch(() => null);
+    if (!release?.url) {
+      get('release-update').hidden = true;
+      get('update-indicator').hidden = true;
+      get('launch').removeAttribute('aria-label');
+      return;
+    }
+    get('release-status').textContent = `تحديث متاح · ${release.version}`;
+    get('release-download').href = release.url;
+    get('release-update').hidden = false;
+    get('update-indicator').hidden = false;
+    get('launch').setAttribute('aria-label', 'خدمات تقاريري، تحديث متاح');
+  }
+
+  void checkRelease();
+  get('launch').addEventListener('click', () => {
+    services.showModal();
+    void checkRelease();
+  });
   get('services-close').addEventListener('click', () => services.close());
   get('service-daily').addEventListener('click', () => {
     services.close();
