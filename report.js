@@ -61,6 +61,8 @@
       tbody tr:nth-child(even) { background: #f5faf8; }
       tbody th { min-width: 125px; font-weight: 650; }
       .row-number { width: 3em; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      #daily .daily-teacher-choice, #daily .daily-select-all { display: inline-flex; align-items: baseline; gap: 6px; cursor: pointer; }
+      #daily .daily-teacher-choice input, #daily .daily-select-all input { accent-color: #136b60; }
       .weekly-prep-table :is(th, td) { text-align: center; vertical-align: middle; }
       .weekly-prep-table :is(.teacher-name, th[scope="row"]) { text-align: right; vertical-align: top; }
       td small { display: block; margin-top: 3px; }
@@ -137,6 +139,10 @@
         <div class="days" aria-label="أيام الأسبوع"></div>
         <p id="status" role="status"></p>
         <div id="counts" class="counts" hidden></div>
+        <div id="daily-selection" class="toolbar" hidden>
+          <label class="daily-select-all"><input id="daily-select-all" type="checkbox">تحديد كل المعلّمين</label>
+          <output id="daily-selected-count" aria-live="polite"></output>
+        </div>
         <div id="table" class="table-wrap" hidden>
           <table><thead><tr><th scope="col" class="row-number">م</th><th scope="col" class="teacher-name">المعلّم</th></tr></thead><tbody></tbody></table>
         </div>
@@ -243,7 +249,7 @@
     }
   }
 
-  function drawCounts(rows) {
+  function drawCounts(rows, target = counts) {
     const totals = { async: 0, sync: 0, prepared: 0, unprepared: 0 };
     let empty = 0;
     for (const row of rows) {
@@ -267,18 +273,18 @@
       if (hasPrepared) totals.prepared += 1;
       if (hasUnprepared) totals.unprepared += 1;
     }
-    counts.replaceChildren();
+    target.replaceChildren();
     for (const [state, caption] of Object.entries(countCaptions)) {
       const badge = document.createElement('span');
       badge.className = `badge ${state}`;
       badge.textContent = `${caption}: ${totals[state]}`;
-      counts.append(badge);
+      target.append(badge);
     }
     const badge = document.createElement('span');
     badge.className = 'badge no-schedule';
     badge.textContent = `معلمون بلا جدول: ${empty}`;
-    counts.append(badge);
-    counts.hidden = false;
+    target.append(badge);
+    target.hidden = false;
   }
 
   function updateRow(report, row, index) {
@@ -295,7 +301,43 @@
   }
 
   function setExports(enabled) {
-    for (const id of ['export', 'pdf', 'pdf-unprepared']) get(id).disabled = !enabled;
+    const hasSelection = current && current.excluded.size < current.rows.length;
+    for (const id of ['export', 'pdf', 'pdf-unprepared']) get(id).disabled = !enabled || !hasSelection;
+  }
+
+  function selectedRows(report) {
+    return report.rows.filter((_, index) => !report.excluded.has(index));
+  }
+
+  function syncSelection(report) {
+    const total = report.rows.length;
+    const selected = total - report.excluded.size;
+    const all = get('daily-select-all');
+    all.checked = selected > 0 && selected === total;
+    all.indeterminate = selected > 0 && selected < total;
+    get('daily-selected-count').textContent = `المحدّدون للتقرير: ${selected} من ${total}`;
+    setExports(report.rows.some(row => !row.error));
+  }
+
+  function showSelection(report) {
+    for (const [index, row] of [...body.rows].entries()) {
+      const name = row.cells[1];
+      const label = document.createElement('label');
+      label.className = 'daily-teacher-choice';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = !report.excluded.has(index);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) report.excluded.delete(index);
+        else report.excluded.add(index);
+        syncSelection(report);
+      });
+      label.append(checkbox, report.rows[index].name);
+      name.replaceChildren(label);
+    }
+    get('daily-select-all').disabled = false;
+    get('daily-selection').hidden = !report.rows.length;
+    syncSelection(report);
   }
 
   function summarizeDaily(report, cancelled = false) {
@@ -308,7 +350,7 @@
       : report.result;
     status.textContent = `${reportStatus} · ${rosterStatus}${cancelled ? ' · أوقفت إعادة المحاولة' : ''}`;
     get('retry-missing').hidden = successful === rows.length;
-    setExports(successful > 0);
+    showSelection(report);
   }
 
   async function load({ refreshRoster = false } = {}) {
@@ -321,6 +363,7 @@
     get('retry-missing').hidden = true;
     get('cancel').hidden = true;
     get('table').hidden = true;
+    get('daily-selection').hidden = true;
     counts.hidden = true;
     body.replaceChildren();
     current = null;
@@ -336,7 +379,7 @@
       signal.throwIfAborted();
       const rosterStatus = roster.cached ? 'قائمة المعلمين من الجلب السابق'
         : `جلب قائمة المعلمين في ${((performance.now() - start) / 1000).toFixed(2)} ثانية`;
-      const report = { date, teachers: roster.teachers, rows: Array(roster.teachers.length), size: 7,
+      const report = { date, teachers: roster.teachers, rows: Array(roster.teachers.length), size: 7, excluded: new Set(),
         rosterStatus, incomplete: roster.incomplete, elapsedMs: 0 };
       const { rows } = report;
       let done = 0;
@@ -388,6 +431,8 @@
     get('retry-missing').hidden = true;
     get('cancel').hidden = false;
     setExports(false);
+    get('daily-select-all').disabled = true;
+    for (const checkbox of body.querySelectorAll('.daily-teacher-choice input')) checkbox.disabled = true;
     status.textContent = `استكمال قراءة ${missing.length} جدولًا…`;
     try {
       await school.retryDay(missing.map(index => report.teachers[index]), report.date, active.signal, (row, index) => {
@@ -415,7 +460,8 @@
 
   function download() {
     if (!current) return;
-    const { rows, size, date, incomplete } = current;
+    const { size, date, incomplete } = current;
+    const rows = selectedRows(current);
     const lines = [
       ['التاريخ', 'م', 'المعلّم', ...school.ordinals.slice(0, size), 'حالة القراءة', 'حالة قائمة المعلمين'],
       ...rows.map((row, rowIndex) => [date, rowIndex + 1, row.name, ...Array.from({ length: size }, (_, index) => {
@@ -435,14 +481,22 @@
 
   function pdfContent() {
     const table = get('table').querySelector('table');
-    if (!get('pdf-unprepared').checked) return { table, totals: counts, result: current.result };
-
     const filteredTable = table.cloneNode(true);
     const filteredBody = filteredTable.tBodies[0];
     filteredBody.replaceChildren();
+    const rows = selectedRows(current);
+    const totals = counts.cloneNode(false);
+    const result = current.excluded.size
+      ? `المعلّمون المحدّدون: ${rows.length} · ${current.date}`
+      : current.result;
+    if (!get('pdf-unprepared').checked) {
+      for (const row of rows) drawRow(filteredBody.insertRow(), row, current.size);
+      drawCounts(rows, totals);
+      return { table: filteredTable, totals, result };
+    }
     let teacherCount = 0;
     let lessonCount = 0;
-    for (const row of current.rows) {
+    for (const row of rows) {
       const periods = row.periods.map(lesson => lesson?.state === 'unprepared' ? lesson : null);
       const unprepared = periods.filter(Boolean).length;
       if (!unprepared) continue;
@@ -456,11 +510,10 @@
       message.textContent = 'لا توجد حصص غير محضّرة في الجداول التي تمت قراءتها لهذا اليوم.';
     }
 
-    const totals = counts.cloneNode(false);
     const summary = document.createElement('span');
     summary.textContent = `المعلمون: ${teacherCount} · الحصص غير المحضّرة: ${lessonCount}`;
     totals.append(summary);
-    return { table: filteredTable, totals, result: `الحصص غير المحضّرة فقط · ${current.result}` };
+    return { table: filteredTable, totals, result: `الحصص غير المحضّرة فقط · ${result}` };
   }
 
   function cancel() {
@@ -543,6 +596,16 @@
   get('retry-missing').addEventListener('click', retryMissing);
   get('close').addEventListener('click', () => dialog.close());
   get('cancel').addEventListener('click', cancel);
+  get('daily-select-all').addEventListener('change', event => {
+    if (!current || controller) return;
+    const checked = event.target.checked;
+    current.excluded.clear();
+    for (const [index, checkbox] of [...body.querySelectorAll('.daily-teacher-choice input')].entries()) {
+      checkbox.checked = checked;
+      if (!checked) current.excluded.add(index);
+    }
+    syncSelection(current);
+  });
   get('pdf').addEventListener('click', () => {
     if (!current) return;
     const { table, totals, result } = pdfContent();
