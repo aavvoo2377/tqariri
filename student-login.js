@@ -1,12 +1,13 @@
-globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
+globalThis.TaqareeriStudentLogin = (shadow, school, listStudents, readerRole) => {
+  const teachersOnly = readerRole === 'teachers';
   const title = 'التحقق من دخول الطلاب للمنصة';
   const clean = value => String(value ?? '').normalize('NFKC').replace(/[\p{M}ـ\u200e\u200f\u061c]/gu, '')
     .replace(/[أإآ]/g, 'ا').replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15)).replace(/\s+/g, ' ').trim();
   const label = value => clean(value).replace(/\s*[:：*]+$/, '');
   const logLabel = /^(?:(?:تقرير )?سجل (?:دخول )?المستخدمين|تقرير تسجيل دخول المستخدمين)$/;
   const columnLabels = {
-    name: /^(?:الاسم(?: الكامل)?|اسم (?:الطالب(?:ة)?|المستخدم)(?: الكامل)?|الطالب(?:ة)?)$/,
-    student: /^(?:اسم )?الطالب(?:ة)?(?: الكامل)?$/,
+    name: /^(?:الاسم(?: الكامل)?|اسم (?:الطالب(?:ة)?|المستخدم|المعلم(?:ة)?)(?: الكامل)?|الطالب(?:ة)?|المعلم(?:ة)?)$/,
+    student: teachersOnly ? /^(?:اسم )?المعلم(?:ة)?(?: الكامل)?$/ : /^(?:اسم )?الطالب(?:ة)?(?: الكامل)?$/,
     role: /^(?:الدور|نوع المستخدم|دور المستخدم|نوع الحساب|الصفة)$/,
     classroom: /^(?:(?:اسم )?الفصل(?: المدرسي)?|الشعبة)$/,
     identity: /^(?:رقم المستخدم|اسم المستخدم للدخول)$/,
@@ -65,9 +66,10 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
     return date;
   }
   const children = node => [...(node.cells ?? node.querySelectorAll('[role="columnheader"], [role="cell"], [role="gridcell"], [role="rowheader"]'))];
-  const studentRole = /^(?:(?:ال)?طالب(?:ة)?|(?:ال)?طلاب|(?:ال)?طالبات)(?:$|[\s/،])/;
+  const studentRole = teachersOnly ? /^(?:(?:ال)?معلم(?:ة|ون|ين|ات)?)(?:$|[\s/،])/
+    : /^(?:(?:ال)?طالب(?:ة)?|(?:ال)?طلاب|(?:ال)?طالبات)(?:$|[\s/،])/;
   const roleField = /^(?:(?:selected|user)?role(?:code|id|type)?|usertype)$/i;
-  function readNative(doc) {
+  function readNative(doc, roleConfirmed = false) {
     for (const table of doc.querySelectorAll('table, [role="table"], [role="grid"]')) {
       const rows = [...(table.rows ?? table.querySelectorAll('[role="row"]'))];
       const header = rows.find(row => (row.parentElement?.tagName === 'THEAD'
@@ -79,7 +81,7 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
       const column = key => headers.findIndex(value => columnLabels[key].test(value));
       const name = column('name');
       const role = column('role');
-      if (role < 0 && !columnLabels.student.test(headers[name])) {
+      if (role < 0 && !roleConfirmed && !columnLabels.student.test(headers[name])) {
         const roleControl = [...doc.querySelectorAll('select[name], select[id]')].find(select =>
           roleField.test((select.name || select.id).replace(/[-_]/g, ''))
           && studentRole.test(label(select.selectedOptions[0]?.textContent)));
@@ -203,19 +205,24 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
     if (typeof payload?.html !== 'string' || payload.html.length > 2000000) throw new Error('لم ترجع مدرستي جدول سجل الدخول.');
     const doc = new DOMParser().parseFromString(payload.html, 'text/html');
     const message = clean(doc.body?.textContent);
-    if (!message || /^(?:لا توجد (?:بيانات|نتائج|سجلات)(?: مطابقة)?|لم يتم العثور على (?:نتائج|سجلات|بيانات))\.?$/.test(message)) return [];
-    return readNative(doc);
+    const totalPages = Number(payload.totalPages);
+    const rows = !message || /^(?:لا توجد (?:بيانات|نتائج|سجلات)(?: مطابقة)?|لم يتم العثور على (?:نتائج|سجلات|بيانات))\.?$/.test(message)
+      ? [] : readNative(doc, Boolean(readerRole));
+    return { rows, totalPages };
   }
 
   async function readLoginBatches(source, signal) {
     const rows = [];
     const seen = new Set();
     let incomplete = false;
+    let advertised = 0;
     for (let page = 0; page <= 200; page += 1) {
       signal.throwIfAborted();
       let batch;
       try {
-        batch = await readLoginBatch(source, page, signal);
+        const result = await readLoginBatch(source, page, signal);
+        batch = result.rows;
+        if (readerRole && Number.isSafeInteger(result.totalPages) && result.totalPages > 0) advertised = result.totalPages;
       } catch (error) {
         signal.throwIfAborted();
         if (page === 0) continue;
@@ -226,7 +233,7 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
       if (!batch?.length) {
         if (page === 0) continue;
         if (!batch && !seen.size) throw new Error('لم تظهر أعمدة سجل الدخول في نتائج مدرستي.');
-        if (!batch) incomplete = true;
+        if (!batch || (advertised && seen.size < advertised)) incomplete = true;
         break;
       }
       const key = JSON.stringify(batch.map(row => [row.key, row.student, row.display]));
@@ -237,6 +244,7 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
       }
       seen.add(key);
       rows.push(...batch);
+      if (advertised && seen.size >= advertised) break;
       if (page === 200) incomplete = true;
     }
     return { rows, incomplete };
@@ -364,7 +372,9 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
 
   async function readPages(signal) {
     const anchor = nativeLink();
-    const url = onNativePage() ? new URL(location.href) : anchor;
+    const schoolKey = readerRole && !anchor && !onNativePage() ? school.selectedSchoolId() : '';
+    const url = onNativePage() ? new URL(location.href) : anchor || (validScope.test(schoolKey)
+      ? new URL('/SchoolManagmentReports/UserLog/Index/' + schoolKey, location.origin) : null);
     if (!url) throw new Error('افتح «سجل المستخدمين» من تقارير المدرسة، واعرض النتائج، ثم افتح خدمات تقاريري من الصفحة نفسها.');
     let page = url;
     const seen = new Set();
@@ -388,7 +398,9 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
         }
       }
       if (!result) {
-        if (!seen.size) throw new Error('لم تُرجع صفحة السجل جدول آخر دخول. افتح سجل المستخدمين في مدرستي واختر دور الطلاب واضغط عرض النتائج، ثم اقرأ السجل من نفس الصفحة.');
+        if (!seen.size) throw new Error(teachersOnly
+          ? 'لم يظهر سجل المعلمين. افتح «سجل المستخدمين» في مدرستي واختر دور المعلمين ثم اعرض النتائج.'
+          : 'لم تُرجع صفحة السجل جدول آخر دخول. افتح سجل المستخدمين في مدرستي واختر دور الطلاب واضغط عرض النتائج، ثم اقرأ السجل من نفس الصفحة.');
         incomplete = true;
         break;
       }
@@ -497,15 +509,15 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
   const metrics = [
     ['total', 'الطلاب المقروءون'], ['today', 'دخلوا اليوم'], ['term', 'دخلوا خلال الفصل'], ['rate', 'الدخول اليوم من الحالات المتحققة'],
   ];
-  function printSummary(rows) {
+  function printSummary(rows, rosterIncomplete) {
     const entered = rows.filter(row => row.today === 'yes').length;
     const absent = rows.filter(row => row.today === 'no').length;
     const known = entered + absent;
     return [
       ['عدد الطلاب الذين سجّلوا الدخول', entered],
-      ['عدد الطلاب الذين لم يسجّلوا الدخول', absent],
-      ['إجمالي عدد الطلاب', rows.length],
-      ['الدخول اليوم من الحالات المتحققة', known ? `${Math.round(entered * 100 / known)}%` : '—'],
+      ['عدد الطلاب الذين لم يسجّلوا الدخول', rosterIncomplete ? '—' : absent],
+      ['إجمالي عدد الطلاب', rosterIncomplete ? '—' : rows.length],
+      ['الدخول اليوم من الحالات المتحققة', !rosterIncomplete && known ? `${Math.round(entered * 100 / known)}%` : '—'],
     ];
   }
   const columnWidths = `
@@ -515,6 +527,8 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
     .student-login-table th:nth-child(4) { width: 19%; }
     .student-login-table th:nth-child(5) { width: 27%; }
   `;
+  if (readerRole) return readPages;
+
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
     #student-login { width: min(1180px, calc(100vw - 24px)); background: #f4f8f6; }
@@ -637,7 +651,7 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
       get('metric-total').textContent = rows.length;
       get('metric-today').textContent = enteredToday;
       get('metric-term').textContent = term ? rows.filter(row => row.term === 'yes').length : '—';
-      get('metric-rate').textContent = knownToday ? `${Math.round(enteredToday * 100 / knownToday)}%` : '—';
+      get('metric-rate').textContent = !roster.incomplete && knownToday ? `${Math.round(enteredToday * 100 / knownToday)}%` : '—';
       get('metric-rate').closest('.login-metric').title = 'النسبة من الطلاب الذين أمكن التحقق من حالة دخولهم اليوم';
       for (const button of buttons) {
         const [field, state] = button.dataset.filter.split(':');
@@ -652,7 +666,7 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
         badge.textContent = text;
         return badge;
       }));
-      report = { rows: orderByDailyLogin(rows), today };
+      report = { rows: orderByDailyLogin(rows), today, rosterIncomplete: roster.incomplete };
       get('result').hidden = false;
       status.textContent = [`تاريخ التقرير ${today}`, result.incomplete ? 'قُرئ جزء من صفحات السجل.' : '',
         roster.incomplete ? 'قراءة قائمة طلاب المدرسة وفصولهم غير مكتملة.' : '',
@@ -678,7 +692,7 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
     if (!report) return;
     const printCounts = document.createElement('div');
     printCounts.className = 'counts';
-    for (const [label, value] of printSummary(report.rows)) {
+    for (const [label, value] of printSummary(report.rows, report.rosterIncomplete)) {
       const badge = document.createElement('span');
       badge.textContent = `${label} · ${value}`;
       printCounts.append(badge);
@@ -688,7 +702,8 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents) => {
       h1, p, .counts { text-align: center; }
       ${columnWidths}
     `;
-    if (!globalThis.TaqareeriPrint(get('result').querySelector('table'), printCounts, report.today, `تاريخ التقرير ${report.today}`, title, printStyles)) {
+    const summary = `تاريخ التقرير ${report.today}${report.rosterIncomplete ? ' · قراءة قائمة طلاب المدرسة وفصولهم غير مكتملة' : ''}`;
+    if (!globalThis.TaqareeriPrint(get('result').querySelector('table'), printCounts, report.today, summary, title, printStyles)) {
       status.textContent = 'اسمح بفتح نافذة التقرير في Chrome.';
     }
   });

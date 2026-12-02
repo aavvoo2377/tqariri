@@ -28,6 +28,8 @@
       header { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 15px 22px; background: #143c40; color: #fff; }
       h1 { font-size: 20px; margin: 0; }
       header button { background: transparent; color: #fff; border-color: #80a8a5; }
+      header.service-header { flex-wrap: wrap; }
+      .service-header-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
       .body { padding: 16px 22px 22px; }
       .toolbar { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; }
       label { font-weight: 650; }
@@ -67,9 +69,19 @@
       .weekly-prep-table :is(.teacher-name, th[scope="row"]) { text-align: right; vertical-align: top; }
       td small { display: block; margin-top: 3px; }
       [hidden] { display: none !important; }
-      #services { width: min(460px, calc(100vw - 28px)); }
-      .service-list { display: grid; gap: 10px; }
-      .service-list button { text-align: right; padding: 12px 14px; font-weight: 650; }
+      #services { width: min(950px, calc(100vw - 28px)); }
+      #schedule-menu { width: min(640px, calc(100vw - 28px)); }
+      .service-list { display: grid; gap: 18px; }
+      .service-group h2 { font-size: 1em; margin: 0 0 8px; color: #2d5a54; }
+      .service-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 244px), 1fr)); gap: 9px; }
+      .service-list .service-card { min-width: 0; min-height: 74px; display: flex; align-items: center; gap: 11px;
+        text-align: right; padding: 11px 12px; border-color: #d1e0db; border-radius: 11px; background: #fff; color: #193f40; }
+      .service-list .service-card:is(:hover, :focus-visible) { border-color: #669e90; background: #f2f9f6; }
+      .service-card-icon { display: grid; place-items: center; flex: 0 0 37px; aspect-ratio: 1; border-radius: 10px;
+        background: #e6f3ed; color: #155b51; font-size: 19px; }
+      .service-group[data-tone="students"] .service-card-icon { background: #edf1fa; }
+      .service-group[data-tone="admin"] .service-card-icon { background: #f6efe3; }
+      .service-card-text { display: block; font-weight: 700; }
       .service-list small, .week-grid small { display: block; margin-top: 3px; color: #486765; font-weight: 400; }
       #update-indicator { width: 8px; height: 8px; border-radius: 50%; background: #ffce6a; }
       #release-update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px; }
@@ -93,6 +105,10 @@
   shadow.adoptedStyleSheets = [styles];
   const launchIcon = chrome.runtime.getURL('icons/taqareeri-48.png');
   const servicesIcon = chrome.runtime.getURL('icons/taqareeri-128.png');
+  function serviceCard(key, symbol, label, description) {
+    return `<button id="service-${key}" class="service-card" type="button"><span class="service-card-icon" aria-hidden="true">${symbol}</span>
+      <span class="service-card-text">${label}<small>${description}</small></span></button>`;
+  }
   shadow.innerHTML = `
     <button id="launch" class="primary" type="button" dir="rtl" aria-haspopup="dialog">
       <img class="brand-icon" src="${launchIcon}" alt="" width="25" height="25">خدمات تقاريري
@@ -114,14 +130,33 @@
           <span id="release-status" role="status"></span>
           <a id="release-download" target="_blank" rel="noopener noreferrer">تنزيل التحديث</a>
         </div>
-        <button id="service-daily" type="button">التحضير اليومي<small>حالة كل حصة في اليوم المختار</small></button>
-        <button id="service-weekly" type="button">تقرير التحضير الأسبوعي<small>إجمالي الحصص ونسبة التحضير لكل معلّم</small></button>
-        <button id="service-comprehensive" type="button">التقرير الأسبوعي الشامل<small>ملخص الأيام وعناصر الدروس لكل معلّم</small></button>
-        <button id="service-weekly-plans" type="button">الخطة الأسبوعية لكل فصل<small>الدروس والأهداف والواجبات مرتبة حسب اليوم</small></button>
-        <button id="service-schedules" type="button">جداول المعلمين<small>المواد والفصول من الأحد إلى الخميس</small></button>
-        <button id="service-data-check" type="button">التحقق من نقص البيانات<small>بيانات الطلاب والمعلمين وجداول الفصول</small></button>
-        <button id="service-student-login" type="button">التحقق من دخول الطلاب للمنصة<small>قراءة سجل الدخول اليومي وخلال الفصل الدراسي</small></button>
-        <button id="service-student-placement" type="button">تسكين الطلاب في الفصول<small>ربط فصول ملف نور بفصول مدرستي</small></button>
+        <section class="service-group" data-tone="admin"><h2>متابعة المدرسة</h2><div class="service-grid">
+          ${serviceCard('school-daily', '▥', 'لوحة المدرسة اليومية', 'التحضير والحضور والدخول في شاشة واحدة')}
+          ${serviceCard('attendance', '✓', 'متابعة رصد حضور الحصص', 'حالة الرصد في الحصص المنتهية')}
+          ${serviceCard('data-check', '⌕', 'التحقق من نقص البيانات', 'بيانات الطلاب والمعلمين وجداول الفصول')}
+        </div></section>
+        <section class="service-group"><h2>التدريس والجداول</h2><div class="service-grid">
+          ${serviceCard('daily', '◷', 'التحضير اليومي', 'حالة كل حصة في اليوم المختار')}
+          ${serviceCard('weekly', '▤', 'تقرير التحضير الأسبوعي', 'إجمالي الحصص ونسبة التحضير لكل معلم')}
+          ${serviceCard('comprehensive', '▧', 'التقرير الأسبوعي الشامل', 'ملخص الأيام وعناصر الدروس')}
+          ${serviceCard('weekly-plans', '✎', 'الخطة الأسبوعية لكل فصل', 'الدروس والأهداف والواجبات حسب اليوم')}
+          ${serviceCard('schedules', '▦', 'الجداول', 'جداول المعلمين والفصول')}
+          ${serviceCard('teacher-login', '↪', 'دخول المعلمين للمنصة', 'آخر دخول وحالة الدخول خلال الفترة')}
+        </div></section>
+        <section class="service-group" data-tone="students"><h2>الطلاب</h2><div class="service-grid">
+          ${serviceCard('student-login', '↪', 'دخول الطلاب للمنصة', 'سجل الدخول اليومي وخلال الفصل الدراسي')}
+          ${serviceCard('engagement', '◔', 'تفاعل الطلاب', 'إنجاز الواجبات والاختبارات والأنشطة')}
+          ${serviceCard('sheets', '☷', 'كشوف متابعة الطلاب', 'كشوف الفصول بأعمدة جاهزة أو مخصصة')}
+          ${serviceCard('student-placement', '⇄', 'تسكين الطلاب في الفصول', 'ربط فصول ملف نور بفصول مدرستي')}
+        </div></section>
+      </div>
+    </dialog>
+    <dialog id="schedule-menu" dir="rtl" aria-labelledby="schedule-menu-title">
+      <header><h1 id="schedule-menu-title">الجداول</h1><button id="schedule-menu-close" type="button">إغلاق</button></header>
+      <div class="body service-list"><div class="service-grid">
+        ${serviceCard('teacher-schedules', '▤', 'جداول المعلمين', 'المادة والفصل لكل حصة')}
+        ${serviceCard('class-schedules', '▦', 'جداول الفصول', 'المادة واسم المعلّم لكل حصة')}
+      </div>
       </div>
     </dialog>
     <dialog id="daily" dir="rtl" aria-labelledby="title">
@@ -528,8 +563,14 @@
   showDays();
   let openComprehensive;
   const openDataCheck = globalThis.TaqareeriDataCheck(shadow, school);
+  const openSchoolService = globalThis.TaqareeriSchoolServices(shadow, school, openDataCheck.listLoginStudents);
   const openWeekly = globalThis.TaqareeriWeekly(shadow, school, null, openDataCheck.listSubjectClasses);
   const openSchedules = globalThis.TaqareeriSchedules(shadow, school, openDataCheck.listSubjectClasses);
+  const openClassSchedules = globalThis.TaqareeriSchedules(
+    shadow, school, openDataCheck.listSubjectClasses, openDataCheck.listPlanClasses,
+  );
+  const scheduleMenu = get('schedule-menu');
+  const openScheduleMenu = () => scheduleMenu.showModal();
   let openPlacement;
   async function checkRelease() {
     const release = await chrome.runtime.sendMessage({ type: 'taqareeri:check-release' }).catch(() => null);
@@ -547,50 +588,66 @@
   }
 
   void checkRelease();
-  get('launch').addEventListener('click', () => {
+  function openServices() {
     services.showModal();
     void checkRelease();
-  });
+  }
+
+  function showService(open, parent = services, backTo = openServices) {
+    parent.close();
+    open();
+    const panel = shadow.querySelector('dialog[open]:not(#services)');
+    const header = panel?.querySelector(':scope > header');
+    const close = header?.querySelector(':scope > button');
+    if (!close || header.querySelector('.service-header-actions')) return;
+
+    const back = button('رجوع للقائمة', () => {
+      close.click();
+      if (!panel.open) backTo();
+    });
+    back.disabled = close.disabled;
+    new MutationObserver(() => { back.disabled = close.disabled; })
+      .observe(close, { attributes: true, attributeFilter: ['disabled'] });
+    const actions = document.createElement('div');
+    actions.className = 'service-header-actions';
+    header.classList.add('service-header');
+    close.before(actions);
+    actions.append(back, close);
+  }
+
+  get('launch').addEventListener('click', openServices);
   get('services-close').addEventListener('click', () => services.close());
-  get('service-daily').addEventListener('click', () => {
-    services.close();
+  get('service-daily').addEventListener('click', () => showService(() => {
     dialog.showModal();
     if (!current && !controller) load();
-  });
-  get('service-weekly').addEventListener('click', () => {
-    services.close();
-    openWeekly();
-  });
+  }));
+  get('service-weekly').addEventListener('click', () => showService(openWeekly));
   get('service-comprehensive').addEventListener('click', () => {
-    services.close();
     openComprehensive ??= globalThis.TaqareeriWeekly(shadow, school, globalThis.TaqareeriComprehensive(shadow), openDataCheck.listSubjectClasses);
-    openComprehensive();
+    showService(openComprehensive);
   });
   let openPlans;
   get('service-weekly-plans').addEventListener('click', () => {
-    services.close();
-    openPlans ??= globalThis.TaqareeriWeekly(shadow, school, globalThis.TaqareeriWeeklyPlans(shadow, openDataCheck.listPlacementClasses),
+    openPlans ??= globalThis.TaqareeriWeekly(shadow, school, globalThis.TaqareeriWeeklyPlans(shadow, openDataCheck.listPlanClasses),
       openDataCheck.listSubjectClasses);
-    openPlans();
+    showService(openPlans);
   });
-  get('service-schedules').addEventListener('click', () => {
-    services.close();
-    openSchedules();
-  });
-  get('service-data-check').addEventListener('click', () => {
-    services.close();
-    openDataCheck();
-  });
+  get('service-schedules').addEventListener('click', () => showService(openScheduleMenu));
+  for (const key of ['attendance', 'teacher-login', 'sheets', 'engagement', 'school-daily']) {
+    get('service-' + key).addEventListener('click', () => showService(() => openSchoolService(key)));
+  }
+  get('schedule-menu-close').addEventListener('click', () => scheduleMenu.close());
+  get('service-teacher-schedules').addEventListener('click', () => showService(openSchedules, scheduleMenu, openScheduleMenu));
+  get('service-class-schedules').addEventListener('click', () => showService(openClassSchedules, scheduleMenu, openScheduleMenu));
+  get('service-data-check').addEventListener('click', () => showService(openDataCheck));
   let openStudentLogin;
   get('service-student-login').addEventListener('click', () => {
-    services.close();
     openStudentLogin ??= globalThis.TaqareeriStudentLogin(shadow, school, openDataCheck.listLoginStudents);
-    openStudentLogin();
+    showService(openStudentLogin);
   });
   get('service-student-placement').addEventListener('click', () => {
-    services.close();
     openPlacement ??= globalThis.TaqareeriStudentPlacement(shadow, openDataCheck.listPlacementClasses);
-    openPlacement();
+    showService(openPlacement);
   });
   get('load').addEventListener('click', () => load({ refreshRoster: true }));
   get('retry-missing').addEventListener('click', retryMissing);

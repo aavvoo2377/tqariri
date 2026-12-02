@@ -1,4 +1,7 @@
-globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
+globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses) => {
+  const classMode = Boolean(listClasses);
+  const reportTitle = classMode ? 'جداول الفصول' : 'جداول المعلمين';
+  const id = key => classMode ? `class-${key}` : key;
   const tableStyles = `
     .teacher-schedule { box-sizing: border-box; width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed; }
     .teacher-schedule caption { padding: 5px 8px; border: 1px solid #657780; border-bottom: 0; background: #edf2f5; color: #203746; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
@@ -12,47 +15,48 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
   `;
   const screenStyles = new CSSStyleSheet();
   screenStyles.replaceSync(tableStyles + `
-    #teacher-schedules .toolbar input, #teacher-schedules select { box-sizing: border-box; }
-    #schedule-school { width: min(240px, 100%); }
-    #teacher-schedules select { padding: 7px 9px; border: 1px solid #c9d8d5; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
+    .schedule-dialog .toolbar input, .schedule-dialog select { box-sizing: border-box; }
+    .schedule-school { width: min(240px, 100%); }
+    .schedule-dialog select { padding: 7px 9px; border: 1px solid #c9d8d5; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
     .schedule-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-    #schedule-progress { width: 100%; accent-color: #136b60; }
-    #schedule-status { margin-block: 10px; }
-    #schedule-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 14px; }
+    .schedule-dialog progress { width: 100%; accent-color: #136b60; }
+    .schedule-status { margin-block: 10px; }
+    .schedule-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 14px; }
   `);
   shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, screenStyles];
 
   const dialog = document.createElement('dialog');
-  dialog.id = 'teacher-schedules';
+  dialog.id = classMode ? 'class-schedules' : 'teacher-schedules';
+  dialog.className = 'schedule-dialog';
   dialog.dir = 'rtl';
-  dialog.setAttribute('aria-labelledby', 'schedule-title');
+  dialog.setAttribute('aria-labelledby', id('schedule-title'));
   dialog.innerHTML = `
-    <header><h1 id="schedule-title">جداول المعلمين</h1><button id="schedule-close" type="button">إغلاق</button></header>
+    <header><h1 id="${id('schedule-title')}">${reportTitle}</h1><button id="${id('schedule-close')}" type="button">إغلاق</button></header>
     <section class="body">
       <div class="toolbar">
         <div class="schedule-fields">
-          <label for="schedule-school">اسم المدرسة</label><input id="schedule-school" type="text" maxlength="100">
+          <label for="${id('schedule-school')}">اسم المدرسة</label><input id="${id('schedule-school')}" class="schedule-school" type="text" maxlength="100">
         </div>
-        <div class="schedule-fields">
+        ${classMode ? '' : `<div class="schedule-fields">
           <label for="schedule-week">بداية الأسبوع</label><input id="schedule-week" type="date" required>
           <button id="schedule-prev" type="button">الأسبوع السابق</button>
           <button id="schedule-next" type="button">الأسبوع التالي</button>
-        </div>
+        </div>`}
         <div class="schedule-fields">
-          <label for="schedule-page-size">عدد الجداول في صفحة PDF</label>
-          <select id="schedule-page-size"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
+          <label for="${id('schedule-page-size')}">عدد الجداول في صفحة PDF</label>
+          <select id="${id('schedule-page-size')}"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
         </div>
-        <button class="primary" id="schedule-load" type="button">جلب الجداول</button>
-        <button id="schedule-stop" type="button" hidden>إيقاف الجلب</button>
-        <button id="schedule-pdf" type="button" disabled>طباعة أو حفظ PDF</button>
+        <button class="primary" id="${id('schedule-load')}" type="button">جلب الجداول</button>
+        <button id="${id('schedule-stop')}" type="button" hidden>إيقاف الجلب</button>
+        <button id="${id('schedule-pdf')}" type="button" disabled>طباعة أو حفظ PDF</button>
       </div>
-      <p id="schedule-status" role="status"></p>
-      <progress id="schedule-progress" aria-label="تقدّم جلب الجداول" hidden></progress>
-      <div id="schedule-results"></div>
+      <p id="${id('schedule-status')}" class="schedule-status" role="status"></p>
+      <progress id="${id('schedule-progress')}" aria-label="تقدّم جلب الجداول" hidden></progress>
+      <div id="${id('schedule-results')}" class="schedule-results"></div>
     </section>`;
   shadow.append(dialog);
 
-  const get = id => dialog.querySelector('#' + id);
+  const get = key => dialog.querySelector('#' + id(key));
   const schoolField = get('schedule-school');
   const weekField = get('schedule-week');
   const pageSize = get('schedule-page-size');
@@ -64,11 +68,12 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
   const results = get('schedule-results');
   const { weekdays, ordinals, shiftDate } = school;
   let active = null;
+  let readDate = '';
 
   function weekStart(date) {
     return shiftDate(date, -school.weekday(date));
   }
-  weekField.value = weekStart(school.localDate());
+  if (weekField) weekField.value = weekStart(school.localDate());
 
   function stop() {
     if (!active) return;
@@ -88,10 +93,10 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
     status.textContent = '';
   }
 
-  function teacherTable(teacher, periods) {
+  function scheduleTable(schedule, periods) {
     const table = document.createElement('table');
     table.className = 'teacher-schedule';
-    table.createCaption().textContent = teacher.name;
+    table.createCaption().textContent = schedule.name;
     const header = table.createTHead().insertRow();
     for (const title of ['اليوم', ...periods]) {
       const column = document.createElement('th');
@@ -100,7 +105,7 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
       header.append(column);
     }
     const body = table.createTBody();
-    teacher.days.forEach((day, index) => {
+    schedule.days.forEach((day, index) => {
       const row = body.insertRow();
       const weekday = document.createElement('th');
       weekday.scope = 'row';
@@ -123,27 +128,66 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
           subject.textContent = lesson.subject || 'المادة غير متاحة';
           cell.append(subject);
         }
-        cell.append(lesson ? lesson.classroom || 'الفصل غير متاح' : '—');
+        cell.append(lesson ? classMode ? lesson.teacher : lesson.classroom || 'الفصل غير متاح' : '—');
       }
     });
     return table;
   }
 
+  async function loadClasses(signal) {
+    status.textContent = 'جاري قراءة قائمة الفصول…';
+    progress.removeAttribute('value');
+    progress.hidden = false;
+    const classrooms = await listClasses(AbortSignal.any([signal, AbortSignal.timeout(45000)]));
+    signal.throwIfAborted();
+    const total = classrooms.records.length;
+    if (!total) {
+      status.textContent = 'تعذّرت قراءة قائمة الفصول من مدرستي.';
+      return;
+    }
+    const links = classrooms.records.filter(record => record.url).length;
+    progress.max = Math.max(links, 1);
+    progress.value = 0;
+    const grids = await listSubjectClasses(AbortSignal.any([signal, AbortSignal.timeout(75000)]), classrooms.records, () => {
+      if (signal.aborted) return;
+      progress.value += 1;
+      status.textContent = `قراءة جداول الفصول · ${progress.value} من ${links}…`;
+    });
+    signal.throwIfAborted();
+    const byName = new Map(grids.map(grid => [grid.name, grid]));
+    const periods = grids.some(grid => grid.periodCount === ordinals.length) ? ordinals : ordinals.slice(0, 7);
+    const schedules = classrooms.records.map(({ name }) => {
+      const grid = byName.get(name);
+      return { name, days: weekdays.map((_, day) => grid?.daysRead?.has(day)
+        ? { periods: periods.map((_, slot) => grid.slots.get(`${day}:${slot}`)) }
+        : { error: true }) };
+    });
+    results.replaceChildren(...schedules.map(schedule => scheduleTable(schedule, periods)));
+    const complete = grids.filter(grid => grid.daysRead?.size === weekdays.length).length;
+    status.textContent = `تمت قراءة ${complete} من ${total} جدول فصل كاملًا${classrooms.incomplete ? ' · قائمة الفصول قد تكون ناقصة' : ''}.`;
+    printButton.disabled = !grids.some(grid => grid.daysRead?.size);
+  }
+
   async function load() {
-    if (active || !weekField.reportValidity()) return;
+    if (active || (weekField && !weekField.reportValidity())) return;
     const operation = new AbortController();
     active = operation;
     const { signal } = operation;
-    const sunday = weekStart(weekField.value);
-    weekField.value = sunday;
-    const dates = weekdays.map((_, index) => shiftDate(sunday, index));
     loadButton.disabled = true;
     stopButton.hidden = false;
     printButton.disabled = true;
     results.replaceChildren();
-    status.textContent = 'جاري قراءة قائمة المعلمين…';
-    const courseList = listSubjectClasses ? listSubjectClasses(AbortSignal.any([signal, AbortSignal.timeout(25000)])).catch(() => []) : [];
     try {
+      readDate = school.localDate();
+      if (classMode) {
+        await loadClasses(signal);
+        return;
+      }
+      const sunday = weekStart(weekField.value);
+      weekField.value = sunday;
+      const dates = weekdays.map((_, index) => shiftDate(sunday, index));
+      status.textContent = 'جاري قراءة قائمة المعلمين…';
+      const courseList = listSubjectClasses ? listSubjectClasses(AbortSignal.any([signal, AbortSignal.timeout(25000)])).catch(() => []) : [];
       const roster = await school.loadTeachers(AbortSignal.any([signal, AbortSignal.timeout(15000)]));
       signal.throwIfAborted();
       const total = roster.teachers.length * dates.length;
@@ -160,20 +204,20 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
         progress.max = pending;
         progress.value = 0;
         status.textContent = phase + '…';
-      }, { includeSubjects: true });
+      }, { includeSubjects: true, verifySelectedDate: true, directCalendar: true });
       const courseClasses = await courseList;
       signal.throwIfAborted();
       school.applySubjectNames(teachers, dates, courseClasses);
       const hasEighthPeriod = teachers.some(teacher => teacher.days.some(day => day.periods[7]));
       const periods = hasEighthPeriod ? ordinals : ordinals.slice(0, 7);
-      results.replaceChildren(...teachers.map(teacher => teacherTable(teacher, periods)));
+      results.replaceChildren(...teachers.map(teacher => scheduleTable(teacher, periods)));
       const unread = teachers.reduce((sum, teacher) => sum + teacher.days.filter(day => day.error && !day.scheduleMissing).length, 0);
       const incomplete = roster.incomplete ? ' · قائمة المعلمين قد تكون ناقصة' : '';
       const missingSubjects = teachers.some(teacher => teacher.days.some(day => day.periods.some(lesson => lesson && !lesson.subject)));
       status.textContent = `${teachers.length} معلّم · تمت قراءة ${total - unread} من ${total} جدولًا يوميًا${incomplete}${missingSubjects ? ' · لم يظهر اسم المادة في بعض الحصص' : ''}`;
       printButton.disabled = total === unread;
     } catch (error) {
-      if (!signal.aborted) status.textContent = error.message || 'تعذّر جلب جداول المعلمين.';
+      if (!signal.aborted) status.textContent = error.message || `تعذّر جلب ${reportTitle}.`;
     } finally {
       if (active === operation) {
         active = null;
@@ -195,7 +239,7 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
     const doc = preview.document;
     doc.documentElement.lang = 'ar';
     doc.documentElement.dir = 'rtl';
-    doc.title = `جداول المعلمين - ${weekField.value}`;
+    doc.title = `${reportTitle} - ${weekField?.value || readDate}`;
     const styles = new preview.CSSStyleSheet();
     styles.replaceSync(tableStyles + `
       @page { size: A4 landscape; margin: 10mm; }
@@ -233,7 +277,8 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
     const tables = [...results.children];
     const perPage = Number(pageSize.value);
     const name = schoolField.value.trim();
-    const range = `من ${weekField.value} إلى ${shiftDate(weekField.value, weekdays.length - 1)}`;
+    const range = classMode ? `تاريخ القراءة ${readDate}`
+      : `من ${weekField.value} إلى ${shiftDate(weekField.value, weekdays.length - 1)}`;
     // A4 landscape has 190 mm of printable height with the chosen margins.
     const maxHeight = 188 * 96 / 25.4;
     for (let index = 0; index < tables.length; index += perPage) {
@@ -244,9 +289,9 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
       const header = doc.createElement('header');
       header.className = 'schedule-heading';
       const title = doc.createElement('h1');
-      title.textContent = name || 'جداول المعلمين';
+      title.textContent = name || reportTitle;
       const dates = doc.createElement('p');
-      dates.textContent = name ? 'جداول المعلمين · ' + range : range;
+      dates.textContent = name ? reportTitle + ' · ' + range : range;
       header.append(title, dates);
       const grid = doc.createElement('div');
       grid.className = perPage > 2 ? 'schedule-sheet-grid two-columns' : 'schedule-sheet-grid';
@@ -261,9 +306,9 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses) => {
     preview.print();
   }
 
-  weekField.addEventListener('change', () => setWeek(weekField.value));
-  get('schedule-prev').addEventListener('click', () => setWeek(shiftDate(weekField.value || weekStart(school.localDate()), -7)));
-  get('schedule-next').addEventListener('click', () => setWeek(shiftDate(weekField.value || weekStart(school.localDate()), 7)));
+  weekField?.addEventListener('change', () => setWeek(weekField.value));
+  get('schedule-prev')?.addEventListener('click', () => setWeek(shiftDate(weekField.value || weekStart(school.localDate()), -7)));
+  get('schedule-next')?.addEventListener('click', () => setWeek(shiftDate(weekField.value || weekStart(school.localDate()), 7)));
   get('schedule-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', stop);
   stopButton.addEventListener('click', stop);

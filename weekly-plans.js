@@ -102,7 +102,7 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
 
   async function listRooms(signal) {
     try {
-      return await discoverClasses(AbortSignal.any([signal, AbortSignal.timeout(20000)]));
+      return await discoverClasses(AbortSignal.any([signal, AbortSignal.timeout(45000)]));
     } catch {
       return { records: [], incomplete: true };
     }
@@ -174,12 +174,13 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
         subject.textContent = lesson.subject || (details?.subject && roomKey(details.subject) !== roomKey(title ?? '') ? details.subject : '')
           || referenceSubject(room.name, title) || (item.unverified ? '—' : 'المادة غير متاحة');
         lessonTitle.textContent = title || (activity ? 'نشاط' : '');
-        if (item.unverified || lesson.state === 'unprepared' || (!activity && !title)) lessonTitle.append(element('small',
-          item.unverified ? 'تعذّر التحقق من الدرس' : lesson.state === 'unprepared' ? 'غير محضّر' : 'عنوان الدرس غير متاح'));
+        if (item.unverified || lesson.state === 'unprepared' || lesson.state === 'scheduled' || (!activity && !title)) lessonTitle.append(element('small',
+          item.unverified ? 'تعذّر التحقق من الدرس' : lesson.state === 'unprepared' ? 'غير محضّر'
+            : lesson.state === 'scheduled' ? 'لم تُتحقق حالة التحضير' : 'عنوان الدرس غير متاح'));
         const count = details?.counts ?? {};
         const goals = row.insertCell();
         const tasks = row.insertCell();
-        if (item.unverified || activity || lesson.state === 'unprepared') {
+        if (item.unverified || activity || lesson.state === 'unprepared' || lesson.state === 'scheduled') {
           goals.textContent = tasks.textContent = '—';
         } else {
           writeItems(goals, details?.goals ?? [], count.objectives, Boolean(details), 'لا توجد أهداف مضافة');
@@ -196,8 +197,10 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
   const roomKey = (name = '') => name.normalize('NFKC').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي')
     .replace(/\p{M}|ـ/gu, '')
     .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15)).replace(/\s+/g, ' ').trim();
-  const shortRoom = name => roomKey(name.split(/\s*[-–—]\s*/).at(-1));
+  const classroomKey = name => roomKey(name.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')).replace(/\s*\/\s*/g, '/');
+  const shortRoom = name => classroomKey(name.split(/\s*[-–—]\s*/).at(-1));
   const subjectKey = name => roomKey(name).replace(/[\p{P}\p{S}\s]/gu, '').replace(/ة/g, 'ه');
+  const isBreak = name => /^(?:الراحه|راحه|الفسحه|فسحه|استراحه|الاستراحه)$/.test(subjectKey(name));
   const teacherKey = name => roomKey(name).replace(/^(?:الاستاذ|ا\.)\s+/, '')
     .replace(/(^|\s)عبد\s+(?=ال)/g, '$1عبد').replace(/ة/g, 'ه');
   const shortTeacher = key => {
@@ -212,16 +215,25 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
       bySlot.get(candidate.slot).push(candidate);
     }
     const unresolved = (slot, subject = '') => ({ slot, lesson: { subject }, unverified: true });
+    function reportedSlot(slot, entries) {
+      const [first] = entries;
+      const sameLesson = entries.every(entry => entry === first || (entry.teacher === first.teacher && entry.link && entry.link === first.link));
+      return sameLesson ? first : unresolved(slot);
+    }
     if (!assignments.size) {
-      return [...bySlot].map(([slot, entries]) => {
-        const [first] = entries;
-        const sameLesson = entries.every(entry => entry === first || (entry.teacher === first.teacher && entry.link && entry.link === first.link));
-        return sameLesson ? first : unresolved(slot);
-      });
+      return [...bySlot].map(([slot, entries]) => reportedSlot(slot, entries));
     }
     const used = new Set();
     const matched = new Map();
     const scheduled = [...assignments].filter(([, entry]) => entry.subject !== 'نشاط');
+    const confirmedSlots = new Set();
+    for (const [slot] of assignments) {
+      const exact = (bySlot.get(slot) ?? []).filter(entry => entry.lesson.confirmedSlot);
+      if (exact.length) confirmedSlots.add(slot);
+      if (exact.length !== 1) continue;
+      matched.set(slot, exact[0]);
+      used.add(exact[0]);
+    }
     function subjectMatches(candidate, assignment) {
       const subject = subjectKey(assignment.subject);
       return (assignment.subjectId && candidate.subjectIds.includes(assignment.subjectId)) || candidate.courses.includes(subject);
@@ -234,6 +246,7 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
       return !assignment.teacher && courseMatches ? 1 : 0;
     }
     for (const [slot, assignment] of scheduled) {
+      if (confirmedSlots.has(slot)) continue;
       const entries = bySlot.get(slot) ?? [];
       const scores = entries.map(entry => match(entry, assignment));
       const best = Math.max(0, ...scores);
@@ -243,9 +256,9 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
       used.add(top[0]);
     }
     // A shifted lesson is usable only if its teacher and subject identify one remaining slot.
-    const pending = scheduled.filter(([slot]) => !matched.has(slot));
+    const pending = scheduled.filter(([slot]) => !matched.has(slot) && !confirmedSlots.has(slot));
     const shifted = pending.map(([slot, assignment]) => [slot, candidates.filter(entry =>
-      !used.has(entry) && match(entry, assignment) === 3)]);
+      !entry.lesson.confirmedSlot && !used.has(entry) && match(entry, assignment) === 3)]);
     for (const [slot, entries] of shifted) {
       if (entries.length === 1 && shifted.filter(([, options]) => options.includes(entries[0])).length === 1) {
         matched.set(slot, entries[0]);
@@ -255,41 +268,65 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
     // A short or changed teacher label cannot override an exact class, date, slot and unique subject.
     for (const [slot, assignment] of pending) {
       if (matched.has(slot)) continue;
-      const entries = candidates.filter(entry => !used.has(entry) && subjectMatches(entry, assignment));
+      const entries = candidates.filter(entry => !entry.lesson.confirmedSlot && !used.has(entry) && subjectMatches(entry, assignment));
       if (entries.length !== 1 || entries[0].slot !== slot) continue;
       const [entry] = entries;
       if (scheduled.filter(([, other]) => subjectMatches(entry, other)).length !== 1) continue;
       matched.set(slot, entry);
       used.add(entry);
     }
-    return [...assignments].map(([slot, assignment]) => {
+    const result = [...assignments].map(([slot, assignment]) => {
       const item = matched.get(slot);
-      if (assignment.subject === 'نشاط') return { slot, lesson: { subject: 'نشاط' } };
-      return item ? { ...item, slot, lesson: { ...item.lesson, subject: assignment.subject } } : unresolved(slot, assignment.subject);
+      if (item) {
+        const { lesson } = item;
+        const calendarSubject = subjectKey(lesson.calendarSubject) === subjectKey(item.details?.title || lesson.title)
+          ? '' : lesson.calendarSubject;
+        const matchesAssignment = (assignment.subjectId && item.subjectIds.includes(String(assignment.subjectId)))
+          || sameTeacher(item.teacher, assignment.teacher);
+        let subject = assignment.subject;
+        if (lesson.confirmedSlot && (!matchesAssignment || assignment.subject === 'نشاط' || lesson.subject === 'نشاط')) {
+          subject = lesson.subject || calendarSubject || assignment.subject;
+        }
+        return { ...item, slot, lesson: { ...lesson, subject } };
+      }
+      if (assignment.subject === 'نشاط' && !confirmedSlots.has(slot)) return { slot, lesson: { subject: 'نشاط' } };
+      return unresolved(slot, assignment.subject);
     });
+    for (const [slot, entries] of bySlot) {
+      if (assignments.has(slot)) continue;
+      const unused = entries.filter(entry => !used.has(entry));
+      if (unused.length) result.push(reportedSlot(slot, unused));
+    }
+    return result.sort((left, right) => left.slot - right.slot);
   }
 
   function prepare({ rows, details, dates, holidays, classrooms, courseClasses, school }) {
     const rooms = new Map();
     const aliases = new Map();
     for (const { name } of classrooms.records) {
-      const key = roomKey(name);
+      const key = classroomKey(name);
+      if (rooms.has(key)) continue;
       rooms.set(key, { name, days: dates.map(() => []) });
       const short = shortRoom(name);
       if (short === key) continue;
       aliases.set(short, aliases.has(short) ? null : key);
     }
     const roomId = name => {
-      const key = roomKey(name);
+      const key = classroomKey(name);
       const short = shortRoom(name);
       return rooms.has(key) ? key : aliases.has(short) ? aliases.get(short) : key;
     };
     const grids = new Map();
+    const roomKeysById = new Map();
     for (const grid of courseClasses ?? []) {
       const key = roomId(grid.name);
       if (!key) continue;
       grids.set(key, grids.has(key) ? null : grid.slots);
       if (!rooms.has(key)) rooms.set(key, { name: grid.name, days: dates.map(() => []) });
+      if (grid.classroomId) {
+        const known = roomKeysById.get(grid.classroomId);
+        roomKeysById.set(grid.classroomId, known === undefined || known === key ? key : null);
+      }
     }
     const shortNames = new Map();
     for (const row of rows) {
@@ -302,6 +339,28 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
       const short = shortTeacher(a);
       return Boolean(a && b && (a === b || short && short === shortTeacher(b) && shortNames.get(short) === 1));
     }
+    const today = school.localDate();
+    const sunday = school.shiftDate(today, -school.weekday(today));
+    const friday = school.shiftDate(sunday, 5);
+    const assignmentsBySlot = new Map();
+    for (const [key, grid] of grids) {
+      for (const [slot, assignment] of grid ?? []) {
+        if (!assignment.teacher || isBreak(assignment.subject)) continue;
+        if (!assignmentsBySlot.has(slot)) assignmentsBySlot.set(slot, []);
+        assignmentsBySlot.get(slot).push({ key, ...assignment });
+      }
+    }
+    function findRoom(date, slot, teacher, courses, subjectIds) {
+      if (date < sunday || date >= friday) return null;
+      const entries = assignmentsBySlot.get(`${school.weekday(date)}:${slot}`) ?? [];
+      const matches = entries.filter(assignment => {
+        if (!sameTeacher(teacher, assignment.teacher)) return false;
+        return ((!courses.length && !subjectIds.length)
+          || (assignment.subjectId && subjectIds.includes(String(assignment.subjectId)))
+          || courses.includes(subjectKey(assignment.subject)));
+      });
+      return matches.length === 1 ? matches[0].key : null;
+    }
     let omitted = 0;
     let unread = 0;
     const retryDays = new Map();
@@ -309,12 +368,8 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
       if (day.error && !day.scheduleMissing) unread += 1;
       if (day.error || holidays[index]) return;
       day.periods.forEach((lesson, slot) => {
-        if (!lesson) return;
+        if (!lesson || isBreak(lesson.subject)) return;
         const name = lesson.classroom?.trim();
-        if (!name) { omitted += 1; return; }
-        const key = roomId(name);
-        if (!key) { omitted += 1; return; }
-        if (!rooms.has(key)) rooms.set(key, { name, days: dates.map(() => []) });
         const link = day.links?.[slot];
         const record = details.get(link);
         const title = record?.title || lesson.title;
@@ -322,13 +377,14 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
           .map(subjectKey).filter(subject => subject !== subjectKey(title))].filter(Boolean))];
         const subjectIds = [lesson.subjectId, record?.subjectId].filter(Boolean).map(String);
         const sourceSlot = lesson.nativeSlot ?? slot;
+        const key = roomKeysById.get(lesson.classroomId) || (name ? roomId(name)
+          : findRoom(dates[index], sourceSlot, teacher.name, courses, subjectIds));
+        if (!key) { omitted += 1; return; }
+        if (!rooms.has(key)) rooms.set(key, { name, days: dates.map(() => []) });
         rooms.get(key).days[index].push({ lesson, details: record, slot: sourceSlot, sourceSlot,
           link, teacher: teacher.name, teacherIndex, courses, subjectIds });
       });
     }));
-    const today = school.localDate();
-    const sunday = school.shiftDate(today, -school.weekday(today));
-    const friday = school.shiftDate(sunday, 5);
     for (const [key, room] of rooms) {
       room.days = room.days.map((candidates, index) => {
         if (holidays[index]) return [];
@@ -339,7 +395,7 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
           const weekday = school.weekday(date);
           school.ordinals.forEach((_, slot) => {
             const entry = grid.get(`${weekday}:${slot}`);
-            if (entry) assignments.set(slot, entry);
+            if (entry && !isBreak(entry.subject)) assignments.set(slot, entry);
           });
         }
         const ordered = orderLessons(candidates, assignments, sameTeacher);
@@ -372,7 +428,7 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
     let done = 0;
     progress('جداول المعلمين', done, total);
     const refreshed = await school.readWeek(teachers, dates, signal, () => progress('جداول المعلمين', ++done, total), () => {}, {
-      retryDays, maxOpenSchedules: 3, verifySelectedDate: true, includeSubjects: true, identifyComponents: read.lessonIdentifiers,
+      retryDays, maxOpenSchedules: 3, verifySelectedDate: true, includeSubjects: true, useCalendarSchedule: true, identifyComponents: read.lessonIdentifiers,
     });
     const reread = refreshed.map(row => ({ ...row, days: row.days.map(day => day && !day.error ? day : { periods: [] }) }));
     const { details: extraDetails } = await read(reread, signal, (done, total) => progress('تفاصيل الدروس', done, total), details);
@@ -383,7 +439,7 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
       return fresh && !fresh.error ? fresh : day;
     }) }));
     const trial = prepare({ ...input, rows: trialRows, details: extraDetails });
-    const source = item => item.link || `${item.teacherIndex}:${item.sourceSlot}`;
+    const source = item => item.link || (item.teacherIndex === undefined ? `slot:${item.slot}` : `${item.teacherIndex}:${item.sourceSlot}`);
     let recovered = 0;
     for (const [key, room] of initial.rooms) {
       const after = trial.rooms.get(key);
@@ -391,14 +447,27 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
       room.days = room.days.map((items, day) => {
         const bySlot = new Map(after.days[day].map(item => [item.slot, item]));
         const kept = new Set(items.filter(item => !item.unverified).map(source));
-        return items.map(item => {
+        const existingSlots = new Set(items.map(item => item.slot));
+        const merged = items.map(item => {
           const candidate = bySlot.get(item.slot);
           if (!item.unverified || !candidate || candidate.unverified || kept.has(source(candidate))) return item;
           kept.add(source(candidate));
           recovered += 1;
           return candidate;
         });
+        for (const item of bySlot.values()) {
+          if (existingSlots.has(item.slot) || item.unverified || kept.has(source(item))) continue;
+          merged.push(item);
+          kept.add(source(item));
+          recovered += 1;
+        }
+        return merged.sort((left, right) => left.slot - right.slot);
       });
+    }
+    for (const [key, room] of trial.rooms) {
+      if (initial.rooms.has(key) || !room.days.some(items => items.some(item => !item.unverified))) continue;
+      initial.rooms.set(key, room);
+      recovered += room.days.reduce((total, items) => total + items.filter(item => !item.unverified).length, 0);
     }
     return { ...initial, attempted: total, recovered };
   }
@@ -414,7 +483,7 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
       else if (lesson.state !== 'unprepared' && lesson.subject !== 'نشاط'
           && (!(record?.title || lesson.title) || (!record?.goals?.length && record?.counts?.objectives !== 0))) missingText += 1;
     }
-    const withLessons = plans.filter(room => room.days.some(day => day.length)).length;
+    const withLessons = plans.filter(room => room.days.some(day => day.some(item => !item.unverified))).length;
     const sections = plans.map(room => classPlan(room, { dates, dayNames, holidays, week, term, schoolName }));
     const filter = element('div', '', 'toolbar plan-filter');
     const label = element('label', 'عرض خطة الفصل');
@@ -438,8 +507,8 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
     ].filter(Boolean).map(text => element('span', text, 'badge')));
     const note = schoolName ? '' : 'لم يظهر اسم المدرسة تلقائيًا في بيانات مدرستي.';
     return {
-      hasPlans: Boolean(withLessons),
-      status: [withLessons ? 'اكتمل إعداد الخطط الأسبوعية.' : 'لم تظهر حصص مرتبطة بفصول لهذا الأسبوع.', note,
+      hasPlans: plans.length > 0,
+      status: [withLessons ? 'اكتمل إعداد الخطط الأسبوعية.' : 'لم تُؤكّد حصص مرتبطة بفصول لهذا الأسبوع.', note,
         classrooms.incomplete ? 'تعذّرت قراءة قائمة الفصول كاملة.' : ''].filter(Boolean).join(' '),
     };
   }

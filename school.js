@@ -84,6 +84,13 @@ globalThis.TaqareeriSchool = (() => {
     return [...url.searchParams].find(([name]) => name.toLowerCase() === 'schoolid')?.[1] ?? '';
   }
 
+  function selectedSchoolId() {
+    const page = new URL(location.href);
+    const id = schoolId(page) || page.pathname.match(/^\/SchoolManagment\/Actions\/Index\/([\w%-]+)\/?$/i)?.[1]
+      || schoolId(rosterStart());
+    return /^[\w%+/=.-]{1,256}$/.test(id) ? id : '';
+  }
+
   function schoolName(doc, selectedId) {
     const clean = value => {
       const name = String(value ?? '').replace(/^(?:اسم\s+)?المدرس[ةه]\s*[:：]\s*/, '').replace(/\s+/g, ' ').trim();
@@ -169,7 +176,7 @@ globalThis.TaqareeriSchool = (() => {
       const link = linkUrl(control, url, timetablePath);
       if (!link || !(link.search || link.pathname.replace(timetablePath, '').trim()) || teachers.has(link.href)) continue;
       const name = teacherName(control);
-      if (name) teachers.set(link.href, { name, href: link.href });
+      if (name) teachers.set(link.href, { name, href: link.href, schoolId: schoolId(url) });
       else missingNames += 1;
     }
     const pager = doc.querySelectorAll('.pagination, .pager, [aria-label*="صفحات"]');
@@ -330,7 +337,8 @@ globalThis.TaqareeriSchool = (() => {
     const text = normalize(line);
     return /^لا\s*(?:يوجد|توجد)\s+(?:اي\s+)?(?:حصص(?: دراسية)?|دروس|جدول(?: حصص| دراسي)?)(?:\s+(?:مسندة|مجدولة|للمعلم|لهذا اليوم|في هذا اليوم|لهذا التاريخ|في هذا التاريخ|اليوم))*\s*[.!؟]?$/.test(text)
       || /^(?:لم (?:يتم اسناد|تسند)|لا يوجد اسناد) (?:اي )?حصص(?: دراسية)?(?: للمعلم)?(?: (?:لهذا اليوم|في هذا اليوم|لهذا التاريخ|في هذا التاريخ))?\s*[.!؟]?$/.test(text)
-      || /^لا توجد لدى المعلم حصص مسندة(?: (?:لهذا اليوم|في هذا اليوم))?\s*[.!؟]?$/.test(text);
+      || /^لا توجد لدى المعلم حصص مسندة(?: (?:لهذا اليوم|في هذا اليوم))?\s*[.!؟]?$/.test(text)
+      || /^لا يوجد درس معد او مسند للمعلم في هذا اليوم(?:\s*[:：]\s*تواصل مع مدير المدرسة)?\s*[.!؟]?$/.test(text);
   }
 
   function explicitEmptyWeek(lines) {
@@ -386,6 +394,10 @@ globalThis.TaqareeriSchool = (() => {
       if (classroom) return classroom;
       if (/^(?:الصف\s+)?(?:ال)?(?:اول|ثاني|ثالث|رابع|خامس|سادس)\s+(?:(?:[م ث ب]\s*[/(-]?\s*\d)|(?:متوسط|ابتدائي|ثانوي)\s*[/(-]?\s*\d)/.test(normalize(line))) {
         return classroomValue(line);
+      }
+      const shortClassroom = line.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+      if (/^(?:ال)?(?:اولي?|ثاني|ثالث)\s*\/\s*(?:(?:ال)?(?:اول|ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر)|\d{1,2})$/.test(normalize(shortClassroom))) {
+        return classroomValue(shortClassroom);
       }
     }
     return '';
@@ -447,18 +459,69 @@ globalThis.TaqareeriSchool = (() => {
     if (!explicitUnprepared && (prepared || (!preparationAction && type))) {
       state = (fact.meeting || meetingLabel(text)) ? 'sync' : (type || 'async');
     }
-    return { state, classroom };
+    const attendance = /لم يتم رصد الحضور|لم يرصد الحضور/.test(text) ? false
+      : /تم رصد الحضور|تم تسجيل الحضور/.test(text) ? true : null;
+    const finish = text.match(/(?:إلى|الى)\s*[:：]?\s*(\d{1,2}:\d{2}(?:\s*[صم])?)/)?.[1];
+    const endMinutes = startMinutes(finish);
+    return { state, classroom, ...(attendance !== null ? { attendance, endMinutes } : {}) };
   }
 
-  function readStructuredPeriods(doc, periods, facts) {
+  function readStructuredPeriods(doc, periods, facts, starts) {
     for (const element of doc.querySelectorAll(periodSelector)) {
       if (element.closest('[hidden], [aria-hidden="true"]') || (doc.defaultView && !element.getClientRects().length)) continue;
       const number = declaredPeriod(element);
-      if (!number || periods[number - 1]) continue;
+      if (!number || periods[number - 1] || starts.has(number)) continue;
       const lines = ((doc.defaultView ? element.innerText : null) ?? element.textContent ?? '')
         .split(/\r?\n|\t/).map(line => line.trim()).filter(Boolean);
       periods[number - 1] = readPeriod(lines, facts[number - 1]);
     }
+  }
+
+  function startMinutes(value) {
+    const match = normalize(typeof value === 'string' ? value : '').match(/^(?:من\s*[:：]?\s*)?(\d{1,2}):(\d{2})(?::\d{2})?\s*(ص|م|am|pm)?(?=\s|$)/i);
+    if (!match) return null;
+    const [, hours, minutes, marker] = match;
+    const hour = Number(hours);
+    const minute = Number(minutes);
+    if (hour > 23 || minute > 59 || (marker && (hour < 1 || hour > 12))) return null;
+    return (marker ? hour % 12 + (/^(?:م|pm)$/i.test(marker) ? 12 : 0) : hour) * 60 + minute;
+  }
+
+  function visibleScheduleCards(lines) {
+    const starts = new Map();
+    const groups = new Map();
+    const sections = [];
+    let current = { period: 0, lines: [] };
+    for (const line of lines) {
+      const period = periodNumber(line);
+      if (period) {
+        sections.push(current);
+        current = { period, lines: [] };
+        if (!groups.has(period)) groups.set(period, []);
+        groups.get(period).push(current);
+      }
+      current.lines.push(line);
+    }
+    sections.push(current);
+    for (const [period, group] of groups) {
+      const cards = [];
+      for (const section of group) {
+        const timings = section.lines.flatMap((line, index) => {
+          if (!/^من\s*[:：]?\s*\d/i.test(normalize(line))) return [];
+          const start = startMinutes(line);
+          return start === null ? [] : [{ start, from: Math.max(1, index - 1) }];
+        });
+        for (const [index, timing] of timings.entries()) {
+          cards.push({ section, start: timing.start, from: timing.from, to: timings[index + 1]?.from });
+        }
+      }
+      if (new Set(cards.map(card => card.start)).size < 2) continue;
+      const newest = cards.reduce((latest, card) => card.start > latest.start ? card : latest);
+      starts.set(period, newest.start);
+      newest.section.lines = [newest.section.lines[0], ...newest.section.lines.slice(newest.from, newest.to)];
+      for (const section of group) if (section !== newest.section) section.lines = [];
+    }
+    return { lines: sections.flatMap(section => section.lines), starts };
   }
 
   function scheduleSnapshot(doc, date, observedDate = '', includeSubjects = false) {
@@ -478,19 +541,22 @@ globalThis.TaqareeriSchool = (() => {
       .filter(node => node.getClientRects().length).map(readDate).filter(Boolean))];
     const displayedWeek = weekDates.length > 1 && new Set(weekDates.map(weekNumber)).size === 1 ? weekDates[0] : '';
     const targetWeek = weekNumber(date) === weekNumber(displayedWeek || observedDate || localDate());
-    const lines = shown.split(/\r?\n|\t/).map(line => line.trim()).filter(Boolean);
+    const { lines, starts } = visibleScheduleCards(shown.split(/\r?\n|\t/).map(line => line.trim()).filter(Boolean));
     const facts = periodFacts(doc);
     let periods = Array(8).fill(null);
     let current = 0;
     let section = [];
     let recognized = 0;
     const explicitlyUnassigned = new Set();
+    const visibleLessons = new Set();
     function finishPeriod() {
       if (!current) return;
-      periods[current - 1] ??= readPeriod(section, facts[current - 1]);
       if (section.some(line => /^لا يوجد درس (?:معد او مسند|مسند) للمعلم في هذا الوقت[.!]?$/.test(normalize(line)))) {
         explicitlyUnassigned.add(current);
+        return;
       }
+      if (readPeriod(section, {})) visibleLessons.add(current);
+      periods[current - 1] ??= readPeriod(section, starts.has(current) ? {} : facts[current - 1]);
     }
     for (const line of lines) {
       const period = periodNumber(line);
@@ -504,10 +570,13 @@ globalThis.TaqareeriSchool = (() => {
       }
     }
     finishPeriod();
-    readStructuredPeriods(doc, periods, facts);
+    readStructuredPeriods(doc, periods, facts, starts);
     if (includeSubjects || /نشاط/.test(shown)
         || doc.querySelector('[data-period-type="activity" i], [data-lesson-type="activity" i], [data-lecture-type="activity" i]')) {
-      periods = periodsWithSubjects(doc, periods, lines, includeSubjects);
+      periods = periodsWithSubjects(doc, periods, lines, includeSubjects, starts);
+    }
+    for (const period of explicitlyUnassigned) {
+      if (!visibleLessons.has(period) && periods[period - 1]?.subject !== 'نشاط') periods[period - 1] = null;
     }
     const hasPeriods = periods.some(Boolean);
     const weekWithoutAssignments = !hasPeriods && explicitEmptyWeek(lines)
@@ -518,7 +587,7 @@ globalThis.TaqareeriSchool = (() => {
       && !(doc.defaultView && [...doc.querySelectorAll('[aria-busy="true"], [role="progressbar"], .spinner-border, .spinner-grow')]
         .some(node => node.getClientRects().length && doc.defaultView.getComputedStyle(node).visibility === 'visible'));
     const selectedDate = selected.length === 1 ? selected[0] : '';
-    return { dated, exactDate, shownDate, selectedDate, displayedWeek, activeDay, periods, recognized, empty, weekWithoutAssignments, signature: JSON.stringify(periods) };
+    return { dated, exactDate, shownDate, selectedDate, displayedWeek, activeDay, periods, starts, recognized, empty, weekWithoutAssignments, signature: JSON.stringify(periods) };
   }
 
   function scheduleDateInput(doc) {
@@ -609,7 +678,7 @@ globalThis.TaqareeriSchool = (() => {
     });
   }
 
-  async function withSchedule(teacher, signal, retry, read) {
+  async function withSchedule(teacher, signal, retry, read, openTimeout = retry ? 18000 : 10000) {
     signal.throwIfAborted();
     const iframe = document.createElement('iframe');
     iframe.className = 'taqareeri-schedule-frame';
@@ -629,11 +698,15 @@ globalThis.TaqareeriSchool = (() => {
       const table = selected && Array.isArray(state.table) && state.table.length <= 24 ? state.table : null;
       let retained = calendarStates.get(iframe);
       if (!retained) {
-        retained = { latest: null, actions: new Map() };
+        retained = { latest: null, actions: new Map(), dates: new Map() };
         calendarStates.set(iframe, retained);
       }
-      const observation = { id: state.id, phase: state.phase, date, action, html, selected, table };
+      const observation = { id: state.id, phase: state.phase, date, action, html, selected, table, selectedDay: state.selectedDay };
       if (state.id >= (retained.latest?.id ?? 0)) retained.latest = observation;
+      if (state.phase === 'loaded' && table && state.id >= (retained.dates.get(selected)?.id ?? 0)) {
+        retained.dates.set(selected, { id: state.id, selected, table, selectedDay: state.selectedDay });
+        if (retained.dates.size > weekdays.length) retained.dates.delete(retained.dates.keys().next().value);
+      }
       if (action && state.id >= (retained.actions.get(action)?.id ?? 0)) {
         retained.actions.set(action, observation);
         if (retained.actions.size > 4) retained.actions.delete(retained.actions.keys().next().value);
@@ -647,7 +720,7 @@ globalThis.TaqareeriSchool = (() => {
         const frameDoc = iframe.contentDocument;
         return frameDoc?.body && frameDoc.readyState !== 'loading'
           && sameOriginUrl(frameDoc.URL, teacher.href, timetablePath) ? frameDoc : null;
-      }, signal, retry ? 18000 : 10000);
+      }, signal, openTimeout);
       if (!doc) throw new Error('انتهت مهلة فتح الجدول');
       return await read(iframe);
     } finally {
@@ -656,7 +729,7 @@ globalThis.TaqareeriSchool = (() => {
     }
   }
 
-  function findLessonLinks(doc, base = doc.URL, identifyComponents) {
+  function findLessonLinks(doc, base = doc.URL, identifyComponents, starts) {
     const periods = Array.from({ length: 8 }, () => new Set());
     const componentIds = Array.from({ length: 8 }, () => new Map());
     for (const anchor of doc.querySelectorAll(identifyComponents ? 'a[href], [data-href], [data-url], [onclick*="viewlecturedetails" i]' : 'a[href]')) {
@@ -666,13 +739,19 @@ globalThis.TaqareeriSchool = (() => {
       if (!url) continue;
       const label = normalize(anchor.innerText || anchor.getAttribute('aria-label') || anchor.title || anchor.textContent);
       if (!/مشاهدة تفاصيل|عرض تفاصيل/.test(label) && !/viewlecturedetails/i.test(url.pathname)) continue;
+      let anchorStart;
       for (let parent = anchor.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
+        const lines = (doc.defaultView ? parent.innerText : parent.textContent).split(/\r?\n|\t/);
+        if (starts?.size && anchorStart === undefined) {
+          const times = new Set(lines.filter(line => /^من\s*[:：]?\s*\d/.test(normalize(line))).map(startMinutes).filter(time => time !== null));
+          if (times.size === 1) anchorStart = times.values().next().value;
+        }
         if (!parent.matches(`article, tr, .card, .box, [class*="lesson"], [class*="lecture"], ${periodSelector}`)) continue;
         const declared = declaredPeriod(parent);
-        const lines = (doc.defaultView ? parent.innerText : parent.textContent).split(/\r?\n|\t/);
         const slots = [...new Set(lines.map(periodNumber).filter(Boolean))];
         const period = slots.length === 1 ? slots[0] : declared;
         if (period >= 1 && period <= periods.length) {
+          if (starts?.has(period) && starts.get(period) !== anchorStart) break;
           periods[period - 1].add(url.href);
           if (identifyComponents) {
             const found = identifyComponents(parent, url.href);
@@ -695,7 +774,9 @@ globalThis.TaqareeriSchool = (() => {
     if (schools.size === 1) snapshot.schoolName = schools.values().next().value;
     for (const [index, lesson] of snapshot.periods.entries()) {
       if (!lesson) continue;
-      const sameSlot = table.filter(row => Number(row?.slot) === index + 1);
+      const latestStart = snapshot.starts?.get(index + 1);
+      const sameSlot = table.filter(row => Number(row?.slot) === index + 1
+        && (latestStart === undefined || startMinutes(row.start) === latestStart));
       const nativeData = links?.[index] && [...new URL(links[index]).searchParams].find(([key]) => key.toLowerCase() === 'data')?.[1];
       const byData = matchAcrossSlots && nativeData ? table.filter(row => row?.data === nativeData) : [];
       const matches = byData.length ? byData
@@ -705,6 +786,8 @@ globalThis.TaqareeriSchool = (() => {
       const reportedSlot = Number(row.slot);
       if (matchAcrossSlots && byData.length === 1 && Number.isInteger(reportedSlot)
           && reportedSlot >= 1 && reportedSlot <= ordinals.length) lesson.nativeSlot = reportedSlot - 1;
+      if (!lesson.classroom) lesson.classroom = classroomValue(label(row.classroom));
+      if (/^[1-9]\d{0,18}$/.test(String(row.classroomId ?? ''))) lesson.classroomId = String(row.classroomId);
       const subject = label(row.subject);
       if (lesson.subject !== 'نشاط') {
         if (row.subjectId && /^[\w+\/=.~-]{1,160}$/.test(row.subjectId)) lesson.subjectId = row.subjectId;
@@ -733,14 +816,133 @@ globalThis.TaqareeriSchool = (() => {
     for (const [index, lesson] of snapshot.periods.entries()) {
       if (lesson?.state !== 'async') continue;
       const classroom = classKey(lesson.classroom);
-      const candidates = table.filter(row => Number(row?.slot) === index + 1);
+      const latestStart = snapshot.starts?.get(index + 1);
+      const candidates = table.filter(row => Number(row?.slot) === index + 1
+        && (latestStart === undefined || startMinutes(row.start) === latestStart));
       const sameClass = classroom ? candidates.filter(row => classKey(row.classroom) === classroom) : [];
       const match = sameClass.length === 1 ? sameClass[0] : candidates.length === 1 && (!classroom || !candidates[0].classroom) ? candidates[0] : null;
       if (match?.meeting === true) lesson.state = 'sync';
     }
   }
 
-  function periodsWithSubjects(doc, periods, lines, includeSubjects) {
+  function planCalendarSnapshot(observation, date) {
+    if (observation?.selected !== date || observation.selectedDay !== weekday(date) || !observation.table?.length) return null;
+    const periods = Array(ordinals.length).fill(null);
+    const rows = new Map();
+    const positiveId = value => /^[1-9]\d{0,18}$/.test(String(value ?? ''));
+    const displayName = value => typeof value === 'string' && /\p{L}/u.test(value) ? value.trim().slice(0, 160) : '';
+    for (const row of observation.table) {
+      const slot = Number(row?.slot);
+      if (!Number.isInteger(slot) || slot < 1 || slot > periods.length || typeof row.date !== 'string'
+          || calendarDate(row.date) !== date || !classroomValue(displayName(row.classroom)) || !positiveId(row.classroomId)) return null;
+      if (!rows.has(slot)) rows.set(slot, []);
+      rows.get(slot).push(row);
+    }
+    const starts = new Map();
+    const selected = [];
+    for (const [slot, entries] of rows) {
+      let row = entries[0];
+      if (entries.length > 1) {
+        const times = entries.map(entry => startMinutes(entry.start));
+        if (times.includes(null)) return null;
+        const latest = Math.max(...times);
+        if (times.filter(time => time === latest).length !== 1) return null;
+        starts.set(slot, latest);
+        row = entries[times.indexOf(latest)];
+      }
+      selected.push(row);
+      let state = 'scheduled';
+      if (positiveId(row.lessonId) && positiveId(row.lessonContentId)) state = row.meeting ? 'sync' : 'async';
+      else if (row.lessonId === null && row.lessonContentId === null) state = 'unprepared';
+      const title = displayName(row.title);
+      const subject = displayName(row.subject) || displayName(row.subjectTitle);
+      const prepared = state === 'sync' || state === 'async';
+      periods[slot - 1] = {
+        classroom: displayName(row.classroom),
+        state: subject === 'نشاط' ? 'prepared' : state,
+        subject: prepared && subject !== 'نشاط' && normalize(title) === normalize(subject) ? '' : subject,
+        title: prepared && subject !== 'نشاط' ? title : '',
+        confirmedSlot: true,
+        attendance: row.attendance,
+        calendarMode: row.meeting ? 'sync' : row.mode,
+        endMinutes: row.endMinutes,
+        ended: row.ended,
+      };
+    }
+    const snapshot = { periods, starts, links: Array(periods.length).fill(null), componentIds: Array(periods.length).fill(null) };
+    applyCalendarMetadata(snapshot, selected);
+    for (const [index, lesson] of periods.entries()) if (lesson?.state === 'scheduled' || lesson?.subject === 'نشاط') snapshot.links[index] = null;
+    return snapshot;
+  }
+
+  function calendarScope(teacher) {
+    const url = sameOriginUrl(teacher.href, location.origin, /^\/schoolmanagment\/lessons\/timetable(?:\/|$)/i);
+    if (!url) return null;
+    const linkSchool = schoolId(url);
+    if (linkSchool && teacher.schoolId && linkSchool !== teacher.schoolId) return null;
+    const school = linkSchool || teacher.schoolId;
+    const teacherId = [...url.searchParams].find(([key]) => /^(?:teacherid|techearid)$/i.test(key))?.[1]
+      ?? url.pathname.match(/^\/schoolmanagment\/lessons\/timetable\/([^/]+)\/?$/i)?.[1];
+    if (!school || !teacherId) return null;
+    try {
+      const id = decodeURIComponent(teacherId);
+      if ([id, school].every(value => /^[\w+/=.-]{1,256}$/.test(value))) return { id, school };
+    } catch { /* Keep the original timetable link as the fallback. */ }
+    return null;
+  }
+
+  function calendarAttendance(row) {
+    const status = typeof row?.AttendanceStatus === 'string' ? normalize(row.AttendanceStatus) : '';
+    if (/^(?:لم يتم رصد الحضور|لم يرصد الحضور|لم يتم الرصد)$/.test(status)) return false;
+    if (/^(?:تم رصد الحضور|تم تسجيل الحضور|تم الرصد)$/.test(status)) return true;
+    if (row?.HasAttendance === true || Number(row?.AttendStudentCount) > 0
+        || (typeof row?.AttendLastUpdateDate === 'string' && calendarDate(row.AttendLastUpdateDate))) return true;
+    return row?.HasAttendance === false ? false : null;
+  }
+
+  async function readCalendarDay(teacher, scope, date, signal) {
+    const day = weekday(date);
+    const [year, month, monthDay] = shiftDate(date, -day).split('-');
+    const route = '/SchoolManagment/Lessons/GetCal';
+    try {
+      const response = await fetch(new URL(route, location.origin), {
+        method: 'POST',
+        credentials: 'same-origin',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+        body: new URLSearchParams({ Date: `${month}/${monthDay}/${year} 10:00:00`, index: String(day),
+          SchoolId: scope.school, TechearId: scope.id }),
+      });
+      if (!response.ok || !sameOriginUrl(response.url, location.origin, /^\/schoolmanagment\/lessons\/getcal\/?$/i)
+          || !/\bjson\b/i.test(response.headers.get('content-type') ?? '')) return undefined;
+      const data = await response.json();
+      const selected = typeof data?.CurrentSelectedDateString === 'string' ? calendarDate(data.CurrentSelectedDateString, date) : '';
+      if (selected !== date || data.CurrentDayIndex !== day || !Array.isArray(data.TimeTable) || data.TimeTable.length > 24) return null;
+      if (!data.TimeTable.length) return { name: teacher.name, periods: [], empty: true, error: '' };
+      const conflicts = (expected, actual) => /^\d+$/.test(expected)
+        && /^\d+$/.test(String(actual ?? '')) && expected !== String(actual);
+      if (data.TimeTable.some(row => conflicts(scope.school, row?.SchoolId) || conflicts(scope.id, row?.TeacherId))) return null;
+      const table = data.TimeTable.map(row => ({
+        slot: row?.SlotNumber, start: startMinutes(row?.StartTime) === null ? row?.stime : row.StartTime,
+        classroom: row?.ClassRoomName, classroomId: row?.ClassRoomId, date: row?.Date,
+        school: row?.SchoolName, subject: row?.SubjectName, subjectTitle: row?.SubjectTitle,
+        subjectId: row?.SubjectId == null ? '' : String(row.SubjectId), title: row?.Title, data: row?.Data,
+        lecture: row?.LectureClassId, tree: row?.TreeId, lessonId: row?.LectureId, lessonContentId: row?.LessonContentId,
+        endMinutes: startMinutes(row?.EndTime),
+        ended: row?.SlotEnd === true || row?.SlotEnd === 1,
+        attendance: calendarAttendance(row),
+        mode: ({ 1: 'sync', 2: 'async', 3: 'other' })[Number(row?.LessonType)],
+        meeting: typeof row?.PresenterUrl === 'string' && /^(?:https:\/\/|\/(?!\/))\S+$/i.test(row.PresenterUrl.trim())
+          || typeof row?.StudentURL === 'string' && /^https:\/\/teams\.(?:microsoft\.com|live\.com)\/(?:l\/meetup-join|meet)(?:[/?#]|$)/i.test(row.StudentURL.trim()),
+      }));
+      const result = planCalendarSnapshot({ selected, selectedDay: day, table }, date);
+      return result && { ...result, name: teacher.name, error: '' };
+    } catch {
+      signal.throwIfAborted();
+      return undefined;
+    }
+  }
+
+  function periodsWithSubjects(doc, periods, lines, includeSubjects, starts) {
     const subjectLabel = /^(?:(?:اسم\s+)?(?:المادة(?:\s+الدراسية)?|المقرر(?:\s+الدراسي)?)|(?:subject|course)(?:\s+name)?)(?:(?:\s*[:：–-]\s*|\s+)(.*))?$/i;
     const activityLabel = /^(?:(?:حصة\s+)?(?:ال)?نشاط(?:\s+(?:طلابي|الطلابي|مدرسي|المدرسي))?|activity)$/i;
     const subjectAttributes = ['data-subject-name', 'data-course-name', 'data-subject', 'data-course', 'data-subjectname', 'data-coursename'];
@@ -810,7 +1012,7 @@ globalThis.TaqareeriSchool = (() => {
     for (const node of doc.querySelectorAll(periodSelector)) {
       if (node.closest('[hidden], .d-none') || (doc.defaultView && !node.getClientRects().length)) continue;
       const number = declaredPeriod(node);
-      if (number) readTitles(number, linesOf(node).filter(line => !periodNumber(line)));
+      if (number && !starts?.has(number)) readTitles(number, linesOf(node).filter(line => !periodNumber(line)));
     }
 
     const selector = [...[...subjectAttributes, ...kindAttributes].map(attribute => '[' + attribute + ']'),
@@ -831,6 +1033,7 @@ globalThis.TaqareeriSchool = (() => {
         if (slots.length > 1) break;
         const period = slots[0] ?? declaredPeriod(box);
         if (!period) continue;
+        if (starts?.has(period)) break;
         const fact = details[period - 1];
         fact.activity ||= activity;
         values.forEach(value => add(fact, value, true));
@@ -863,11 +1066,12 @@ globalThis.TaqareeriSchool = (() => {
         || (snapshot.selectedDate && snapshot.selectedDate !== date && !snapshot.weekWithoutAssignments)
         || (snapshot.shownDate && weekNumber(snapshot.shownDate) !== weekNumber(date))
         || (!snapshot.periods.some(Boolean) && !snapshot.empty)) return null;
-    if (weekly && (!includeSubjects || identifyComponents)) Object.assign(snapshot, findLessonLinks(doc, teacher.href, identifyComponents));
+    if (weekly && (!includeSubjects || identifyComponents)) Object.assign(snapshot, findLessonLinks(doc, teacher.href, identifyComponents, snapshot.starts));
     return snapshot;
   }
 
-  async function readSchedule(iframe, teacher, date, signal, retry, weekly = false, includeSubjects = false, identifyComponents, verifySelectedDate = false) {
+  async function readSchedule(iframe, teacher, date, signal, retry, weekly = false, includeSubjects = false, identifyComponents,
+    verifySelectedDate = false, matchCalendarSlots = verifySelectedDate, useCalendarSchedule = false) {
     try {
       const initial = scheduleSnapshot(iframe.contentDocument, date, calendarStates.get(iframe)?.latest?.date, includeSubjects);
       let switched = false;
@@ -888,9 +1092,9 @@ globalThis.TaqareeriSchool = (() => {
         const native = retained?.latest;
         const nativeDay = retained?.actions.get(dayAction);
         const nativeWeek = retained?.actions.get(weekAction?.id);
-        const confirmedAction = Boolean(nativeDay?.phase === 'loaded' && nativeDay.date
-          && weekNumber(nativeDay.date) === weekNumber(date)
-          && (!verifySelectedDate || !nativeDay.selected || nativeDay.selected === date));
+        const confirmedAction = Boolean(nativeDay?.phase === 'loaded' && ((verifySelectedDate && nativeDay.selected === date)
+          || (nativeDay.date && weekNumber(nativeDay.date) === weekNumber(date)
+            && (!verifySelectedDate || !nativeDay.selected))));
         if (nativeWeek?.phase === 'loaded' && nativeWeek.date) {
           const observed = weekNumber(nativeWeek.date);
           if (observed === weekNumber(weekAction.from) || observed === weekNumber(weekAction.next)) weekAnchor = weekAction.next;
@@ -900,6 +1104,12 @@ globalThis.TaqareeriSchool = (() => {
         const pending = nativeDay?.phase === 'pending' || nativeWeek?.phase === 'pending'
           || (!weekAction && !dayAction && native?.phase === 'pending');
         const matchingTable = [nativeDay, native].find(response => response?.phase === 'loaded' && response.selected === date && response.table);
+        if (useCalendarSchedule && !pending) {
+          const calendarSnapshot = planCalendarSnapshot(matchingTable ?? retained?.dates.get(date), date);
+          if (calendarSnapshot) return calendarSnapshot;
+        }
+        const lastAction = Math.max(dayRequestedAt ?? 0, weekAction?.startedAt ?? 0);
+        if (useCalendarSchedule && (pending || (lastAction && !matchingTable && performance.now() - lastAction < 1200))) return null;
         const confirmedEmpty = weekly && !pending && matchingTable?.table.length === 0;
         if (confirmedEmpty && !includeSubjects) return { periods: [], empty: true };
         for (const response of [nativeDay, native]) {
@@ -909,8 +1119,8 @@ globalThis.TaqareeriSchool = (() => {
           const parsed = parseCalendarResponse(response.html, date, teacher, weekly,
             response === nativeDay && confirmedAction, response.date, includeSubjects, identifyComponents);
           if (parsed) {
-            if (includeSubjects || identifyComponents) applyCalendarMetadata(parsed, matchingTable?.table, verifySelectedDate);
-            if (!weekly) applyCalendarMeetingTypes(parsed, matchingTable?.table);
+            applyCalendarMetadata(parsed, matchingTable?.table, matchCalendarSlots);
+            applyCalendarMeetingTypes(parsed, matchingTable?.table);
             return parsed;
           }
         }
@@ -924,9 +1134,12 @@ globalThis.TaqareeriSchool = (() => {
           && dayRequestedAt !== null && nativeDay.id > beforeDayRequest
           && (!snapshot.selectedDate || snapshot.selectedDate === date)
           && (!snapshot.shownDate || weekNumber(snapshot.shownDate) === weekNumber(date));
+        const matchingVisibleDay = verifySelectedDate && matchingTable && snapshot.activeDay
+          && (!snapshot.selectedDate || snapshot.selectedDate === date)
+          && (!snapshot.shownDate || weekNumber(snapshot.shownDate) === weekNumber(date));
         const conflictingDate = verifySelectedDate && (nativeDay ?? native)?.selected
           && (nativeDay ?? native).selected !== date && !snapshot.selectedDate;
-        const dated = (snapshot.dated || confirmedDay) && !conflictingDate;
+        const dated = (snapshot.dated || confirmedDay || matchingVisibleDay) && !conflictingDate;
         if (!dated && nativeDay?.phase === 'loaded' && nativeDay.date && !confirmedAction
             && weekNumber(weekAnchor) === weekNumber(date)) {
           weekAnchor = nativeDay.date;
@@ -949,6 +1162,10 @@ globalThis.TaqareeriSchool = (() => {
             dayRequestedAt = performance.now();
             beforeDayRequest = native?.id ?? 0;
             switched = true;
+            if (useCalendarSchedule) {
+              stableSignature = '';
+              return null;
+            }
           } else if (!inWeek && (weekAttempts.get(shownWeek) ?? 0) < 2
               && (!weekAction || performance.now() - weekAction.startedAt >= 2200)) {
             const action = moveWeek(live, date, shownDate);
@@ -957,6 +1174,10 @@ globalThis.TaqareeriSchool = (() => {
               weekAction = { id: action, from: shownDate, next, startedAt: performance.now() };
               weekAttempts.set(shownWeek, (weekAttempts.get(shownWeek) ?? 0) + 1);
               switched = true;
+              if (useCalendarSchedule) {
+                stableSignature = '';
+                return null;
+              }
             }
           }
         }
@@ -964,19 +1185,20 @@ globalThis.TaqareeriSchool = (() => {
         const dayChanged = snapshot.exactDate && initial.shownDate && initial.shownDate !== date;
         if (snapshot.empty && switched && initial.empty && !confirmedAction && !snapshot.selectedDate
             && !dayChanged && !snapshot.weekWithoutAssignments) return null;
-        if (switched && !snapshot.exactDate && !confirmedDay && snapshot.signature === initial.signature && initial.recognized) return null;
+        if (switched && !snapshot.exactDate && !confirmedDay && !matchingVisibleDay
+            && snapshot.signature === initial.signature && initial.recognized) return null;
         const key = `${snapshot.signature}:${snapshot.recognized}:${snapshot.empty}`;
         if (key !== stableSignature) {
           stableSignature = key;
           stableFrom = performance.now();
           return null;
         }
-        if (performance.now() - stableFrom < 300) return null;
-        if (weekly && (!includeSubjects || identifyComponents)) Object.assign(snapshot, findLessonLinks(live, live.URL, identifyComponents));
-        if (includeSubjects || identifyComponents) applyCalendarMetadata(snapshot, matchingTable?.table, verifySelectedDate);
-        if (!weekly) applyCalendarMeetingTypes(snapshot, matchingTable?.table);
+        if (performance.now() - stableFrom < (useCalendarSchedule ? 900 : 300)) return null;
+        if (weekly && (!includeSubjects || identifyComponents)) Object.assign(snapshot, findLessonLinks(live, live.URL, identifyComponents, snapshot.starts));
+        applyCalendarMetadata(snapshot, matchingTable?.table, matchCalendarSlots);
+        applyCalendarMeetingTypes(snapshot, matchingTable?.table);
         return snapshot;
-      }, signal, weekly ? (retry ? 8500 : 14500) : (retry ? 10000 : 5500));
+      }, signal, useCalendarSchedule ? (retry ? 24000 : 20000) : weekly ? (retry ? 8500 : 14500) : (retry ? 10000 : 5500));
       if (!result) {
         const frameDoc = iframe.contentDocument;
         const retained = calendarStates.get(iframe);
@@ -1032,7 +1254,7 @@ globalThis.TaqareeriSchool = (() => {
     });
   }
 
-  async function readDay(teachers, date, signal, onRow, onRetry) {
+  async function readDay(teachers, date, signal, onRow, onRetry, { allowUnknownPreparation = false } = {}) {
     signal.throwIfAborted();
     const rows = [];
     async function collect(index, retry, requestSignal = signal) {
@@ -1042,9 +1264,20 @@ globalThis.TaqareeriSchool = (() => {
       onRow(row, index);
     }
     const initial = teachers.map((_, index) => index);
-    const initialDeadline = AbortSignal.timeout(scheduleBudget(teachers.length, 11000));
-    const initialSignal = AbortSignal.any([signal, initialDeadline]);
     await runQueue(initial, scheduleQueueSize, async index => {
+      signal.throwIfAborted();
+      const teacher = teachers[index];
+      const scope = calendarScope(teacher);
+      if (!scope) return;
+      const result = await readCalendarDay(teacher, scope, date, signal);
+      if (!result || result.empty || (!allowUnknownPreparation && result.periods.some(lesson => lesson?.state === 'scheduled'))) return;
+      rows[index] = result;
+      onRow(result, index);
+    });
+    const remaining = initial.filter(index => !rows[index]);
+    const initialDeadline = AbortSignal.timeout(scheduleBudget(remaining.length, 11000));
+    const initialSignal = AbortSignal.any([signal, initialDeadline]);
+    await runQueue(remaining, scheduleQueueSize, async index => {
       try {
         await collect(index, false, initialSignal);
       } catch (error) {
@@ -1065,11 +1298,13 @@ globalThis.TaqareeriSchool = (() => {
   }
 
   async function readWeek(teachers, dates, signal, onDay, onRetry, {
-    includeSubjects = false, identifyComponents, maxOpenSchedules = scheduleQueueSize, verifySelectedDate = false, retryDays,
+    includeSubjects = false, identifyComponents, maxOpenSchedules = scheduleQueueSize, verifySelectedDate = false,
+    matchCalendarSlots = verifySelectedDate, useCalendarSchedule = false, directCalendar = useCalendarSchedule,
+    requirePreparation = false, retryDays,
   } = {}) {
     const rows = teachers.map(teacher => ({ name: teacher.name, days: Array(dates.length).fill(null) }));
-    const deadline = AbortSignal.timeout(scheduleBudget(teachers.length, 13000, maxOpenSchedules));
-    const scheduleSignal = AbortSignal.any([signal, deadline]);
+    let deadline;
+    let scheduleSignal;
     function publish(row, index, day, result) {
       signal.throwIfAborted();
       row.days[day] = result;
@@ -1090,14 +1325,15 @@ globalThis.TaqareeriSchool = (() => {
         await withSchedule(teacher, requestSignal, retry, async iframe => {
           for (const [position, day] of pendingDays.entries()) {
             requestSignal.throwIfAborted();
-            const result = await readSchedule(iframe, teacher, dates[day], requestSignal, retry, true, includeSubjects, identifyComponents, verifySelectedDate);
+            const result = await readSchedule(iframe, teacher, dates[day], requestSignal, retry, true, includeSubjects,
+              identifyComponents, verifySelectedDate, matchCalendarSlots, useCalendarSchedule);
             publish(row, index, day, result);
             if (result.weekWithoutAssignments && !row.days.some(entry => entry?.periods.some(Boolean))) {
               for (const remaining of pendingDays.slice(position + 1)) publish(row, index, remaining, result);
               break;
             }
           }
-        });
+        }, useCalendarSchedule ? 22000 : undefined);
       } catch (error) {
         if (signal.aborted) throw error;
         for (const day of pendingDays) {
@@ -1110,7 +1346,33 @@ globalThis.TaqareeriSchool = (() => {
 
     const days = dates.map((_, index) => index);
     const initial = teachers.map((_, index) => index);
-    await runQueue(initial, maxOpenSchedules, index => collect(index, false, days));
+    if (directCalendar) {
+      await runQueue(initial, maxOpenSchedules, async index => {
+        const teacher = teachers[index];
+        const scope = calendarScope(teacher);
+        if (!scope) return;
+        const emptyDays = new Map();
+        let hasLessons = false;
+        for (const day of days) {
+          signal.throwIfAborted();
+          const result = await readCalendarDay(teacher, scope, dates[day], signal);
+          if (result === undefined) break;
+          if (!result) continue;
+          if (result.empty) emptyDays.set(day, result);
+          else {
+            if (requirePreparation && result.periods.some((lesson, slot) => lesson && (lesson.state === 'scheduled'
+                || lesson.state !== 'unprepared' && lesson.subject !== 'نشاط' && !result.links[slot]))) continue;
+            hasLessons = true;
+            publish(rows[index], index, day, result);
+          }
+        }
+        if (hasLessons) for (const [day, result] of emptyDays) publish(rows[index], index, day, result);
+      });
+    }
+    const remaining = initial.map(index => [index, days.filter(day => !rows[index].days[day])]).filter(([, days]) => days.length);
+    deadline = AbortSignal.timeout(scheduleBudget(remaining.length, useCalendarSchedule ? 34000 : 13000, maxOpenSchedules));
+    scheduleSignal = AbortSignal.any([signal, deadline]);
+    await runQueue(remaining, maxOpenSchedules, ([index, days]) => collect(index, false, days));
     const pending = rows.flatMap((row, index) => {
       const failed = days.filter(day => row.days[day]?.error);
       return failed.length ? [{ index, failed }] : [];
@@ -1177,8 +1439,10 @@ globalThis.TaqareeriSchool = (() => {
   function applySubjectNames(rows, dates, classes = [], details, { inferFromWeek = false } = {}) {
     const textKey = subjectTextKey;
     const evidence = new Map();
+    const catalog = new Map();
     const officialNames = new Map();
     const lookup = new Map();
+    const classroomsById = new Map();
     function add(id, subject, target = evidence) {
       if (!id || !subject) return;
       if (!target.has(id)) target.set(id, new Map());
@@ -1191,8 +1455,13 @@ globalThis.TaqareeriSchool = (() => {
       return lookup.has(key) ? lookup.get(key) : lookup.get(textKey(shortName(name)));
     };
     for (const entry of classes) {
+      if (entry.classroomId) {
+        const previous = classroomsById.get(entry.classroomId);
+        classroomsById.set(entry.classroomId, previous === undefined ? entry : null);
+      }
       for (const [id, name] of entry.options) {
         add(id, name);
+        add(id, name, catalog);
         officialNames.set(textKey(name), name);
       }
       for (const name of new Set([entry.name, shortName(entry.name)])) {
@@ -1231,6 +1500,11 @@ globalThis.TaqareeriSchool = (() => {
     for (const row of rows) row.days.forEach((day, dayIndex) => {
       day.periods.forEach((lesson, slot) => {
         if (!lesson || lesson.subject === 'نشاط') return;
+        const listed = lesson.confirmedSlot ? catalog.get(lesson.subjectId) : null;
+        if (listed?.size === 1) {
+          lesson.subject = listed.values().next().value;
+          return;
+        }
         const candidates = new Map([
           ...evidence.get(lesson.subjectId) ?? [],
           ...evidence.get(detailOf(day, slot)?.subjectId) ?? [],
@@ -1245,7 +1519,16 @@ globalThis.TaqareeriSchool = (() => {
           lesson.subject = officialNames.get(nativeKey);
           return;
         }
-        const room = roomOf(lesson.classroom);
+        const roomByName = roomOf(lesson.classroom);
+        const room = classroomsById.get(lesson.classroomId)
+          || (!lesson.classroomId || !roomByName?.classroomId || roomByName.classroomId === lesson.classroomId ? roomByName : null);
+        if (room && lesson.subjectId) {
+          const names = new Map(room.options.filter(([id]) => id === lesson.subjectId).map(([, name]) => [textKey(name), name]));
+          if (names.size === 1) {
+            lesson.subject = names.values().next().value;
+            return;
+          }
+        }
         const date = dates[dayIndex];
         const fromCurrentGrid = date >= sunday && date <= shiftDate(sunday, 4);
         if (!room || !fromCurrentGrid) return;
@@ -1292,6 +1575,6 @@ globalThis.TaqareeriSchool = (() => {
     }
   }
 
-  return { loadTeachers, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames, referenceSubject,
+  return { loadTeachers, selectedSchoolId, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames, referenceSubject,
     localDate, weekday, shiftDate, weekdays, ordinals, noSchedule };
 })();

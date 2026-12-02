@@ -377,7 +377,9 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
     setStage(0, 2);
     status.textContent = 'جاري قراءة قائمة المعلمين…';
     const roomList = plan ? comprehensive.listRooms(signal) : null;
-    const courseList = listSubjectClasses ? listSubjectClasses(AbortSignal.any([signal, AbortSignal.timeout(25000)])).catch(() => []) : null;
+    const courseList = listSubjectClasses ? (plan
+      ? roomList.then(({ records }) => listSubjectClasses(AbortSignal.any([signal, AbortSignal.timeout(45000)]), records))
+      : listSubjectClasses(AbortSignal.any([signal, AbortSignal.timeout(25000)]))).catch(() => []) : null;
     try {
       const roster = await school.loadTeachers(AbortSignal.any([signal, AbortSignal.timeout(15000)]), { refresh: refreshRoster });
       const rosterStatus = roster.cached ? 'قائمة المعلمين من الجلب السابق'
@@ -399,7 +401,8 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       }, total => {
         retries = total;
         status.textContent = `جاري إعادة محاولة ${total} من جداول الأيام…`;
-      }, { maxOpenSchedules: 4, verifySelectedDate: plan,
+      }, { maxOpenSchedules: 4, verifySelectedDate: plan, matchCalendarSlots: plan, useCalendarSchedule: plan,
+        directCalendar: true, requirePreparation: !plan,
         identifyComponents: (comprehensive?.read ?? globalThis.TaqareeriWeeklyComponents)?.lessonIdentifiers, includeSubjects: true });
       if (teachingDates.length !== dates.length) {
         for (const row of rows) {
@@ -408,17 +411,22 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
         }
       }
 
-      const courseClasses = await courseList;
-      signal.throwIfAborted();
-      school.applySubjectNames(rows, dates, courseClasses ?? []);
-
-      if (comprehensive) {
+      const readComponents = () => {
         setStage(2, 70);
-        const { details, sources, subjectDetails } = await comprehensive.read(rows, signal, (done, total) => {
+        return comprehensive.read(rows, signal, (done, total) => {
           const span = plan ? 15 : 25;
           setStage(2, 70 + (total ? span * done / total : span));
           status.textContent = `${plan ? 'قراءة عناوين الدروس والأهداف والمهام' : 'قراءة عناصر الدروس المحضّرة'} · ${done} من ${total}…`;
         });
+      };
+      const [courseClasses, comprehensiveDetails] = await Promise.all([
+        courseList, comprehensive && !plan ? readComponents() : null,
+      ]);
+      signal.throwIfAborted();
+      school.applySubjectNames(rows, dates, courseClasses ?? []);
+
+      if (comprehensive) {
+        const { details, sources, subjectDetails } = comprehensiveDetails ?? await readComponents();
         signal.throwIfAborted();
         if (plan) school.applySubjectNames(rows, dates, courseClasses ?? [], details);
         else if (subjectDetails) school.applySubjectNames(rows, dates, courseClasses ?? [], subjectDetails, { inferFromWeek: true });

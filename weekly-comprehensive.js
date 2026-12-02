@@ -23,6 +23,13 @@ globalThis.TaqareeriComprehensive = shadow => {
     .comprehensive-table .teacher { width: 19%; }
     .comprehensive-detailed, .comprehensive-ratios { min-width: 780px; }
     .comprehensive-table .missing-component { background: #f9efd3; color: #694e0e; }
+    .comprehensive-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; margin-block: 0 12px; font-size: .9em; }
+    .comprehensive-legend-title { font-weight: 650; }
+    .comprehensive-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .comprehensive-legend-swatch { width: 1em; height: 1em; flex: none; border: 1px solid #a7b8b8; border-radius: 3px; print-color-adjust: exact; }
+    .comprehensive-legend-swatch.missing-component { background: #f9efd3; }
+    .comprehensive-legend-swatch.unprepared { background: #fbe2db; }
+    .comprehensive-legend-note { flex-basis: 100%; }
     .comprehensive-section .comprehensive-note { font-size: .88em; margin-block: 8px; }
     .comprehensive-school { color: #136b60; font-weight: 700; margin-block: 0 5px; }
     .comprehensive-subjects thead th:first-child { width: 40%; }
@@ -37,6 +44,7 @@ globalThis.TaqareeriComprehensive = shadow => {
     .comprehensive-ratios thead tr:last-child th:not(:first-child) { writing-mode: vertical-rl; height: 50pt; }
     .comprehensive-table .missing-component { print-color-adjust: exact; }
     @media print {
+      .comprehensive-legend { break-inside: avoid; }
       .comprehensive-table-wrap { overflow: visible; }
       .comprehensive-section h2 { break-after: avoid; }
       .comprehensive-overview-section { margin-block-start: 32mm; }
@@ -100,9 +108,7 @@ globalThis.TaqareeriComprehensive = shadow => {
       async: prepared.filter(lesson => lesson.state === 'async').length,
       sync: prepared.filter(lesson => lesson.state === 'sync').length,
       other: prepared.filter(lesson => lesson.state !== 'sync' && lesson.state !== 'async').length,
-      values, considered: componentLessons.length,
-      read: componentLessons.filter(lesson => details.has(lesson.href)).length,
-      complete: componentLessons.filter(lesson => fields.every(([key]) => Number.isInteger(details.get(lesson.href)?.[key]))).length,
+      values,
     };
   }
 
@@ -128,8 +134,39 @@ globalThis.TaqareeriComprehensive = shadow => {
       className: partial || unavailable ? 'missing-component' : className,
     });
     if (typeof text === 'string' && text.endsWith('%')) node.dir = 'ltr';
-    if (partial) node.title = 'من السجلات التي أمكن قراءتها';
+    if (unavailable) node.title = 'البيانات غير متاحة';
+    else if (partial) node.title = 'من السجلات التي أمكن قراءتها';
     return node;
+  }
+
+  function renderLegend(target) {
+    const legend = document.createElement('div');
+    legend.className = 'comprehensive-legend';
+    const heading = document.createElement('span');
+    heading.className = 'comprehensive-legend-title';
+    heading.textContent = 'دليل الألوان';
+    legend.append(heading);
+    for (const [className, description] of [
+      ['sync', 'الأزرق · تحضير متزامن'],
+      ['async', 'الأخضر · تحضير غير متزامن'],
+      ['unprepared', 'الأحمر · حصص غير محضّرة'],
+      ['missing-component', 'الأصفر الفاتح · قراءة جزئية أو بيانات غير متاحة'],
+      ['no-schedule', 'البرتقالي الفاتح · لا توجد جداول مسندة للمعلّم'],
+      ['holiday', 'الأصفر الذهبي · إجازة'],
+    ]) {
+      const item = document.createElement('span');
+      item.className = 'comprehensive-legend-item';
+      const swatch = document.createElement('span');
+      swatch.className = `comprehensive-legend-swatch ${className}`;
+      swatch.setAttribute('aria-hidden', 'true');
+      item.append(swatch, description);
+      legend.append(item);
+    }
+    const note = document.createElement('span');
+    note.className = 'comprehensive-legend-note';
+    note.textContent = 'الرقم في الخلية الصفراء الفاتحة يخص السجلات التي أمكن قراءتها. الشرطة (—) تعني أن البيانات غير متاحة أو أن النسبة لا تنطبق.';
+    legend.append(note);
+    target.append(legend);
   }
 
   function renderOverview(target, dayNames, days) {
@@ -137,7 +174,9 @@ globalThis.TaqareeriComprehensive = shadow => {
     addHead(table.tHead.insertRow(), ['المؤشر', ...dayNames]);
     const indicators = [
       ['عدد الدروس', day => day.all], ['الدروس المحضّرة', day => day.prepared],
-      ['الدروس غير المحضّرة', day => day.unprepared], ['نسبة التحضير', day => percent(day.prepared, day.all)],
+      ['الدروس غير المحضّرة', day => day.unprepared],
+      ['الدروس المتزامنة', day => day.sync], ['الدروس غير المتزامنة', day => day.async],
+      ['نسبة التحضير', day => percent(day.prepared, day.all)],
       ['نسبة عدم التحضير', day => percent(day.unprepared, day.all)],
     ];
     for (const [label, value] of indicators) {
@@ -231,7 +270,7 @@ globalThis.TaqareeriComprehensive = shadow => {
     });
     const note = document.createElement('p');
     note.className = 'comprehensive-note';
-    note.textContent = 'الأرقام في الخلايا الصفراء مبنية على البيانات المقروءة جزئيًا. الشرطة (—) تعني أن البيانات غير متاحة أو أن النسبة لا تنطبق. تُحسب نسبة كل عنصر من الدروس المحضّرة التي أمكن التحقق من ذلك العنصر فيها، مرة واحدة لكل درس.';
+    note.textContent = 'تُحسب نسبة كل عنصر من الدروس المحضّرة التي أمكن التحقق من ذلك العنصر فيها، مرة واحدة لكل درس.';
     table.closest('section').append(note);
   }
 
@@ -264,6 +303,7 @@ globalThis.TaqareeriComprehensive = shadow => {
       school.textContent = schoolName;
       heading.before(school);
     }
+    renderLegend(target);
     renderOverview(target, dayNames, days);
     const empty = renderTeachers(target, rows, details);
     renderRatios(target, dayNames, days, weekStats);
@@ -271,11 +311,10 @@ globalThis.TaqareeriComprehensive = shadow => {
     counts.replaceChildren();
     const labels = [
       [`المعلّمون: ${rows.length}`, ''],
+      [`متزامن: ${weekStats.sync}`, 'sync'],
+      [`غير متزامن: ${weekStats.async}`, 'async'],
       [`${noSchedule}: ${empty}`, 'no-schedule'],
-      [`دروس قُرئت منها بيانات: ${weekStats.read} من ${weekStats.considered}`, weekStats.read < weekStats.considered ? 'warning' : ''],
-      [`دروس اكتملت قراءة عناصرها: ${weekStats.complete} من ${weekStats.considered}`, weekStats.complete < weekStats.considered ? 'warning' : ''],
     ];
-    if (sources?.missingIdentifiers) labels.push([`دروس تعذّر تحديد معرّفي عناصرها: ${sources.missingIdentifiers}`, 'warning']);
     if (sources?.componentFailures) labels.push([`طلبات عناصر دروس لم تُقرأ: ${sources.componentFailures}`, 'warning']);
     if (sources?.pageFailures) labels.push([`صفحات دروس تعذّرت قراءتها: ${sources.pageFailures}`, 'warning']);
     if (sources?.recoveredRequests) labels.push([`طلبات نجحت بعد إعادة المحاولة: ${sources.recoveredRequests}`, '']);

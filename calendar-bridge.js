@@ -88,15 +88,23 @@
     if (typeof html === 'string' && html.length <= 1000000) payload.html = html;
     if (Array.isArray(value?.TimeTable) && typeof value.CurrentSelectedDateString === 'string') {
       payload.selected = value.CurrentSelectedDateString.slice(0, 150);
+      payload.selectedDay = value.CurrentDayIndex;
       const label = text => typeof text === 'string' && text.length <= 160 ? text.trim() : '';
       payload.table = value.TimeTable.slice(0, 24).map(row => ({
         slot: row?.SlotNumber,
+        start: label(row?.StartTime) || label(row?.stime),
         classroom: label(row?.ClassRoomName),
+        classroomId: row?.ClassRoomId,
+        date: label(row?.Date),
         meeting: isMeetingUrl(row?.PresenterUrl, true) || isMeetingUrl(row?.StudentURL),
         lecture: row?.LectureClassId,
         tree: row?.TreeId,
+        lessonId: row?.LectureId,
+        lessonContentId: row?.LessonContentId,
         data: typeof row?.Data === 'string' ? row.Data.slice(0, 2048) : '',
         subject: label(row?.SubjectName),
+        subjectTitle: label(row?.SubjectTitle),
+        title: label(row?.Title),
         subjectId: typeof row?.SubjectId === 'number' || typeof row?.SubjectId === 'string' ? String(row.SubjectId).slice(0, 160) : '',
         school: label(row?.SchoolName),
       }));
