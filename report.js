@@ -129,6 +129,7 @@
         <div id="release-update" class="badge" hidden>
           <span id="release-status" role="status"></span>
           <a id="release-download" target="_blank" rel="noopener noreferrer">تنزيل التحديث</a>
+          <button id="release-reload" type="button" hidden>إعادة تحميل الصفحة</button>
         </div>
         <section class="service-group" data-tone="admin"><h2>متابعة المدرسة</h2><div class="service-grid">
           ${serviceCard('school-daily', '▥', 'لوحة المدرسة اليومية', 'التحضير والحضور والدخول في شاشة واحدة')}
@@ -149,6 +150,11 @@
           ${serviceCard('sheets', '☷', 'كشوف متابعة الطلاب', 'كشوف الفصول بأعمدة جاهزة أو مخصصة')}
           ${serviceCard('student-placement', '⇄', 'تسكين الطلاب في الفصول', 'ربط فصول ملف نور بفصول مدرستي')}
         </div></section>
+        <section class="service-group" data-tone="admin"><h2>متابعة المعلمين</h2><div class="service-grid">
+          ${serviceCard('cumulative', '▥', 'مؤشرات المعلمين التراكمية', 'إحصاءات الفصل الدراسي حسب المعلم والمقرر')}
+          ${serviceCard('classroom-visits', '✎', 'التغذية الراجعة والزيارات الصفية', 'سجل الزيارات والملاحظات واستمارات الطباعة')}
+          ${serviceCard('performance', '▤', 'تقرير أداء المعلمين', 'التحضير وإسناد التكليفات والتصحيح')}
+        </div></section>
       </div>
     </dialog>
     <dialog id="schedule-menu" dir="rtl" aria-labelledby="schedule-menu-title">
@@ -156,6 +162,10 @@
       <div class="body service-list"><div class="service-grid">
         ${serviceCard('teacher-schedules', '▤', 'جداول المعلمين', 'المادة والفصل لكل حصة')}
         ${serviceCard('class-schedules', '▦', 'جداول الفصول', 'المادة واسم المعلّم لكل حصة')}
+        ${serviceCard('school-timetable', '▥', 'الجدول الشامل', 'جميع المعلمين وحصصهم في صفحة واحدة')}
+        ${serviceCard('builder', '✎', 'بناء الجدول المدرسي', 'توليد مسودة وتعديل توزيع الحصص')}
+        ${serviceCard('assignments', '⇄', 'إسناد المقررات للمعلمين', 'مراجعة المقررات وفتح الإسناد في مدرستي')}
+        ${serviceCard('conflicts', '⌕', 'فحص تعارض الجداول', 'تداخل حصص المعلمين والفصول')}
       </div>
       </div>
     </dialog>
@@ -566,14 +576,31 @@
   const openSchoolService = globalThis.TaqareeriSchoolServices(shadow, school, openDataCheck.listLoginStudents);
   const openWeekly = globalThis.TaqareeriWeekly(shadow, school, null, openDataCheck.listSubjectClasses);
   const openSchedules = globalThis.TaqareeriSchedules(shadow, school, openDataCheck.listSubjectClasses);
+  let openSchoolTimetable;
   const openClassSchedules = globalThis.TaqareeriSchedules(
     shadow, school, openDataCheck.listSubjectClasses, openDataCheck.listPlanClasses,
   );
   const scheduleMenu = get('schedule-menu');
   const openScheduleMenu = () => scheduleMenu.showModal();
   let openPlacement;
+  let extensionContextLost = false;
   async function checkRelease() {
-    const release = await chrome.runtime.sendMessage({ type: 'taqareeri:check-release' }).catch(() => null);
+    if (extensionContextLost) return;
+    let release;
+    try {
+      release = await chrome.runtime.sendMessage({ type: 'taqareeri:check-release' });
+    } catch (error) {
+      if (/extension context invalidated/i.test(error?.message ?? '')) {
+        extensionContextLost = true;
+        get('release-status').textContent = 'أعد تحميل صفحة مدرستي لتشغيل الإضافة من جديد.';
+        get('release-download').hidden = true;
+        get('release-reload').hidden = false;
+        get('update-indicator').hidden = true;
+        get('launch').removeAttribute('aria-label');
+        get('release-update').hidden = false;
+      }
+    }
+    if (extensionContextLost) return;
     if (!release?.url) {
       get('release-update').hidden = true;
       get('update-indicator').hidden = true;
@@ -616,6 +643,7 @@
   }
 
   get('launch').addEventListener('click', openServices);
+  get('release-reload').addEventListener('click', () => location.reload());
   get('services-close').addEventListener('click', () => services.close());
   get('service-daily').addEventListener('click', () => showService(() => {
     dialog.showModal();
@@ -639,7 +667,29 @@
   get('schedule-menu-close').addEventListener('click', () => scheduleMenu.close());
   get('service-teacher-schedules').addEventListener('click', () => showService(openSchedules, scheduleMenu, openScheduleMenu));
   get('service-class-schedules').addEventListener('click', () => showService(openClassSchedules, scheduleMenu, openScheduleMenu));
+  get('service-school-timetable').addEventListener('click', () => showService(() => {
+    openSchoolTimetable ??= globalThis.TaqareeriSchoolTimetable(shadow, school, openDataCheck.listSubjectClasses);
+    openSchoolTimetable();
+  }, scheduleMenu, openScheduleMenu));
   get('service-data-check').addEventListener('click', () => showService(openDataCheck));
+  let adminTools, teacherInsights, classroomVisits, scheduleTools;
+  const getAdminTools = () => adminTools ??= globalThis.TaqareeriAdminTools(shadow, school);
+  for (const key of ['cumulative', 'performance']) {
+    get('service-' + key).addEventListener('click', () => showService(() => {
+      teacherInsights ??= globalThis.TaqareeriTeacherInsights(getAdminTools(), school);
+      teacherInsights(key);
+    }));
+  }
+  get('service-classroom-visits').addEventListener('click', () => showService(() => {
+    classroomVisits ??= globalThis.TaqareeriClassroomVisits(getAdminTools(), school);
+    classroomVisits();
+  }));
+  for (const key of ['builder', 'assignments', 'conflicts']) {
+    get('service-' + key).addEventListener('click', () => showService(() => {
+      scheduleTools ??= globalThis.TaqareeriScheduleTools(getAdminTools(), school, openDataCheck);
+      scheduleTools(key);
+    }, scheduleMenu, openScheduleMenu));
+  }
   let openStudentLogin;
   get('service-student-login').addEventListener('click', () => {
     openStudentLogin ??= globalThis.TaqareeriStudentLogin(shadow, school, openDataCheck.listLoginStudents);

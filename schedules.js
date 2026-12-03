@@ -21,6 +21,7 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
     .schedule-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
     .schedule-dialog progress { width: 100%; accent-color: #136b60; }
     .schedule-status { margin-block: 10px; }
+    .schedule-search { width: min(240px, 100%); }
     .schedule-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 14px; }
   `);
   shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, screenStyles];
@@ -50,6 +51,11 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
         <button id="${id('schedule-stop')}" type="button" hidden>إيقاف الجلب</button>
         <button id="${id('schedule-pdf')}" type="button" disabled>طباعة أو حفظ PDF</button>
       </div>
+      ${classMode ? '' : `<div class="schedule-fields">
+        <label for="schedule-search">بحث باسم المعلّم</label>
+        <input id="schedule-search" class="schedule-search" type="search" aria-controls="schedule-results">
+        <span id="schedule-search-status" role="status"></span>
+      </div>`}
       <p id="${id('schedule-status')}" class="schedule-status" role="status"></p>
       <progress id="${id('schedule-progress')}" aria-label="تقدّم جلب الجداول" hidden></progress>
       <div id="${id('schedule-results')}" class="schedule-results"></div>
@@ -66,9 +72,32 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
   const status = get('schedule-status');
   const progress = get('schedule-progress');
   const results = get('schedule-results');
+  const search = get('schedule-search');
+  const searchStatus = get('schedule-search-status');
   const { weekdays, ordinals, shiftDate } = school;
   let active = null;
   let readDate = '';
+  let teacherTables = [];
+
+  function nameKey(value) {
+    return value.normalize('NFKC').replace(/[\u061c\u064b-\u065f\u0670\u0640\u200e\u200f]/g, '')
+      .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+      .replace(/(^|\s)عبد\s+(?=ال)/g, '$1عبد').replace(/\s+/g, ' ').trim();
+  }
+
+  const shortSubjects = new Map([
+    [nameKey('التربية البدنية والدفاع عن النفس'), 'تربية بدنية'],
+    [nameKey('القرآن الكريم والدراسات الإسلامية'), 'تربية إسلامية'],
+  ]);
+
+  function showTeacherTables() {
+    const query = nameKey(search.value);
+    const matches = teacherTables.filter(table => nameKey(table.caption.textContent).includes(query));
+    results.replaceChildren(...matches);
+    searchStatus.textContent = query && teacherTables.length
+      ? matches.length ? `عرض ${matches.length} من ${teacherTables.length} معلّمًا` : 'لا يوجد معلّم يطابق البحث.'
+      : '';
+  }
 
   function weekStart(date) {
     return shiftDate(date, -school.weekday(date));
@@ -88,7 +117,8 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
   function setWeek(value) {
     stop();
     weekField.value = value ? weekStart(value) : '';
-    results.replaceChildren();
+    teacherTables = [];
+    showTeacherTables();
     printButton.disabled = true;
     status.textContent = '';
   }
@@ -125,7 +155,8 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
         if (lesson) {
           const subject = document.createElement('span');
           subject.className = 'schedule-subject';
-          subject.textContent = lesson.subject || 'المادة غير متاحة';
+          const name = lesson.subject || 'المادة غير متاحة';
+          subject.textContent = shortSubjects.get(nameKey(name)) ?? name;
           cell.append(subject);
         }
         cell.append(lesson ? classMode ? lesson.teacher : lesson.classroom || 'الفصل غير متاح' : '—');
@@ -177,6 +208,10 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
     stopButton.hidden = false;
     printButton.disabled = true;
     results.replaceChildren();
+    if (search) {
+      teacherTables = [];
+      searchStatus.textContent = '';
+    }
     try {
       readDate = school.localDate();
       if (classMode) {
@@ -208,9 +243,20 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
       const courseClasses = await courseList;
       signal.throwIfAborted();
       school.applySubjectNames(teachers, dates, courseClasses);
+      const schoolId = school.selectedSchoolId();
+      if (schoolId) {
+        const currentWeek = sunday === weekStart(school.localDate());
+        await globalThis.TaqareeriTeacherAssignments.completeSchedules(teachers, roster.teachers, schoolId, currentWeek, signal, (done, count) => {
+          status.textContent = `التحقق من أسماء المواد في الإسنادات · ${done} من ${count}`;
+          progress.max = count;
+          progress.value = done;
+        });
+        signal.throwIfAborted();
+      }
       const hasEighthPeriod = teachers.some(teacher => teacher.days.some(day => day.periods[7]));
       const periods = hasEighthPeriod ? ordinals : ordinals.slice(0, 7);
-      results.replaceChildren(...teachers.map(teacher => scheduleTable(teacher, periods)));
+      teacherTables = teachers.map(teacher => scheduleTable(teacher, periods));
+      showTeacherTables();
       const unread = teachers.reduce((sum, teacher) => sum + teacher.days.filter(day => day.error && !day.scheduleMissing).length, 0);
       const incomplete = roster.incomplete ? ' · قائمة المعلمين قد تكون ناقصة' : '';
       const missingSubjects = teachers.some(teacher => teacher.days.some(day => day.periods.some(lesson => lesson && !lesson.subject)));
@@ -274,7 +320,7 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
     printAgain.addEventListener('click', () => preview.print());
     doc.body.replaceChildren(printAgain);
 
-    const tables = [...results.children];
+    const tables = classMode ? [...results.children] : teacherTables;
     const perPage = Number(pageSize.value);
     const name = schoolField.value.trim();
     const range = classMode ? `تاريخ القراءة ${readDate}`
@@ -307,6 +353,7 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
   }
 
   weekField?.addEventListener('change', () => setWeek(weekField.value));
+  search?.addEventListener('input', showTeacherTables);
   get('schedule-prev')?.addEventListener('click', () => setWeek(shiftDate(weekField.value || weekStart(school.localDate()), -7)));
   get('schedule-next')?.addEventListener('click', () => setWeek(shiftDate(weekField.value || weekStart(school.localDate()), 7)));
   get('schedule-close').addEventListener('click', () => dialog.close());
