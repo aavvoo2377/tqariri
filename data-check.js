@@ -29,10 +29,28 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
   const validMobile = value => /^(?:(?:\+966|00966|966)5\d{8}|05\d{8})$/.test(normalize(value).replace(/[\s()-]/g, ''));
   const unassignedClass = /^(?:[-–—]+|0+|00000000-0000-0000-0000-000000000000|null|غير (?:مسند|مسكن|متاح|متوفر|محدد)(?: (?:الى (?:فصل|الفصل)|في (?:فصل|الفصل)|ل(?:فصل|لفصل)))?|بدون فصل|بلا فصل|لا (?:يوجد(?: فصل)?|توجد(?: شعبة)?)(?: مسند[ةه]?)?|لم يتم (?:التسكين|تسكين الطالب|تعيينه على فصل))$/i;
   const noAssignedClass = 'الطالب غير مسند إلى فصل';
+  const identityField = 'السجل المدني';
+  const identityLabel = /^(?:رقم (?:الهوية(?: الوطنية)?|هوية الطالب|الاقامة)(?:\s*\/\s*الاقامة)?|(?:رقم )?السجل المدني)$/;
+  const auditIdentityNumber = value => /^\d{8,}$/.test(value) && !validMobile(value);
+  function identityLengthNote(identity) {
+    const length = identity?.length;
+    if (!length || (length >= 10 && length <= 14)) return '';
+    return `رقم الهوية يتكوّن من ${length} ${length < 10 ? 'أرقام' : 'رقمًا'}`;
+  }
+  const studentTableStyles = `
+    .audit-students thead th:first-child { width: 41%; }
+    .audit-students thead th:nth-child(2) { width: 19%; }
+    .audit-students thead th:nth-child(3) { width: 13%; }
+    .audit-students .student-identity { direction: ltr; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    .audit-students .identity-length-note { background: #fff0b3; color: #624600; border-radius: 3px; padding: 1px 4px; print-color-adjust: exact; }
+  `;
+  const styles = new CSSStyleSheet();
+  styles.replaceSync(studentTableStyles);
+  shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, styles];
   const dialog = document.createElement('dialog');
   dialog.dir = 'rtl';
   dialog.setAttribute('aria-labelledby', 'data-check-title');
-  dialog.innerHTML = '<header><h1 id="data-check-title">التحقق من نقص البيانات</h1><button id="data-check-close" type="button">إغلاق</button></header><section class="body"><div class="toolbar"><button class="primary" id="data-check-start" type="button">بدء التحقق</button><button id="data-check-stop" type="button" hidden>إيقاف التحقق</button><button id="data-check-pdf" type="button" disabled>تقرير PDF</button></div><p id="data-check-status" role="status"></p><div class="counts" id="data-check-counts"></div><div class="audit-sections" id="data-check-result" hidden></div></section>';
+  dialog.innerHTML = '<header><h1 id="data-check-title">التحقق من نقص البيانات</h1><button id="data-check-close" type="button">إغلاق</button></header><section class="body"><div class="toolbar"><button class="primary" id="data-check-start" type="button">بدء التحقق</button><button id="data-check-stop" type="button" hidden>إيقاف التحقق</button><label>اتجاه الطباعة <select id="data-check-orientation"><option value="landscape">عرضي</option><option value="portrait">طولي</option></select></label><button id="data-check-pdf" type="button" disabled>تقرير PDF</button></div><p id="data-check-status" role="status"></p><div class="counts" id="data-check-counts"></div><div class="audit-sections" id="data-check-result" hidden></div></section>';
   shadow.append(dialog);
   const progressBar = document.createElement('progress');
   progressBar.hidden = true;
@@ -56,23 +74,44 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     const scroller = document.createElement('div');
     scroller.className = 'audit-table-wrap';
     const table = document.createElement('table');
-    table.className = 'audit-table';
+    const students = group.key === 'students';
+    table.className = students ? 'audit-table audit-students' : 'audit-table';
     table.setAttribute('aria-label', group.title);
-    table.innerHTML = '<thead><tr><th scope="col">الاسم أو الفصل</th><th scope="col">الحالة</th><th scope="col">نتيجة التحقق</th></tr></thead><tbody></tbody>';
+    table.innerHTML = students
+      ? '<thead><tr><th scope="col">اسم الطالب</th><th scope="col">رقم الهوية</th><th scope="col">الحالة</th><th scope="col">نتيجة التحقق</th></tr></thead><tbody></tbody>'
+      : '<thead><tr><th scope="col">الاسم أو الفصل</th><th scope="col">الحالة</th><th scope="col">نتيجة التحقق</th></tr></thead><tbody></tbody>';
     const body = table.tBodies[0];
-    for (const [name, state, note] of rows) {
+    for (const [name, state, note, , identity] of rows) {
       const line = body.insertRow();
       if (group.key === 'students' && state === 'نقص') line.className = 'student-without-class';
       const label = document.createElement('th');
       label.scope = 'row';
       label.textContent = name;
       line.append(label);
+      if (students) {
+        const cell = line.insertCell();
+        cell.className = 'student-identity';
+        cell.textContent = identity || '—';
+      }
       line.insertCell().textContent = state;
-      line.insertCell().textContent = note;
+      const details = line.insertCell();
+      const warning = students && identityLengthNote(identity);
+      if (warning) {
+        const parts = note.split(' · ');
+        for (const [index, part] of parts.entries()) {
+          if (index) details.append(' · ');
+          if (part === warning) {
+            const marker = document.createElement('mark');
+            marker.className = 'identity-length-note';
+            marker.textContent = part;
+            details.append(marker);
+          } else details.append(part);
+        }
+      } else details.textContent = note;
     }
     if (!body.rows.length) {
       const message = body.insertRow().insertCell();
-      message.colSpan = 3;
+      message.colSpan = students ? 4 : 3;
       message.textContent = 'لم تظهر مشاكل مؤكدة في الحقول التي أمكن التحقق منها';
     }
     scroller.append(table);
@@ -109,11 +148,13 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       && !/^(?:delete|remove|deactivate|disable|transfer|reset|delete.+|remove.+|disable.+|transfer.+)$/i.test(part));
   }
 
-  async function read(url, signal, verifiedListPath = '', samePath = false) {
+  async function read(url, signal, verifiedListPath = '', samePath = false, verifyStudent = false) {
     const response = await fetch(url, { credentials: 'same-origin', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
     const actual = URL.parse(response.url);
+    const identityParam = target => [...target.searchParams].find(([key]) => /^(?:userid|studentid)$/i.test(key))?.[1];
     if (!response.ok || actual?.origin !== location.origin
         || (samePath && actual.pathname.replace(/\/$/, '').toLowerCase() !== url.pathname.replace(/\/$/, '').toLowerCase())
+        || (verifyStudent && identityParam(url) && identityParam(actual)?.toLowerCase() !== identityParam(url).toLowerCase())
         || (actual.pathname !== verifiedListPath && ![...Object.values(routes), timetableRoute].some(route => route.test(actual.pathname)))) throw Error('تعذّرت قراءة الصفحة');
     return new DOMParser().parseFromString(await response.text(), 'text/html');
   }
@@ -287,20 +328,66 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     return known.length ? false : null;
   }
 
-  function loginStudent(row, heading, listedClass) {
-    const identityLabel = /^(?:رقم (?:الهوية(?: الوطنية)?|هوية الطالب|الاقامة)(?:\s*\/\s*الاقامة)?|(?:رقم )?السجل المدني)$/;
-    const identityIndex = [...heading?.cells ?? []].findIndex(cell => identityLabel.test(normalize(cell.textContent)));
+  function displayedStudentClass(root) {
+    return studentClassValues(root, true).find(value => /\p{L}/u.test(value)
+      && !unassignedClass.test(normalize(value)) && !/^(?:اختر|اختيار)(?:\s|$)/.test(normalize(value))) || '';
+  }
+
+  function studentLinkId(url) {
+    return [...url.searchParams].find(([key, value]) => /^(?:userid|studentid)$/i.test(key) && value)?.[1].toLowerCase() || '';
+  }
+
+  function labelledStudentIdentities(row, heading, { audit = false, includeStudentNumber = false } = {}) {
+    const identityIndex = [...heading?.cells ?? []].findIndex(cell => identityLabel.test(normalize(cell.textContent).replace(/\s*[:：*]\s*$/, '')));
     const labelledNumbers = [...row.querySelectorAll('p, li, div, span, dd, td')]
-      .map(node => normalize(node.textContent).match(/^([^:：]+)[:：]\s*(\d{10})(?!\d)/))
+      .map(node => normalize(node.textContent).match(/^([^:：]+)[:：]\s*(\d{8,})(?!\d)/))
       .filter(match => match && identityLabel.test(match[1].trim())).map(match => match[2]);
-    const keys = new Set([row.dataset.nationalId, row.querySelector('[data-national-id]')?.dataset.nationalId,
-      row.cells?.[identityIndex]?.textContent, ...labelledNumbers].map(normalize).filter(value => /^\d{10}$/.test(value)));
-    const classroom = studentClassValues(row, true).find(value => /\p{L}/u.test(value)
-      && !unassignedClass.test(normalize(value)) && !/^(?:اختر|اختيار)(?:\s|$)/.test(normalize(value)));
+    const numberAttributes = includeStudentNumber ? [row.dataset.studentNumber, row.querySelector('[data-student-number]')?.dataset.studentNumber] : [];
+    return new Set([row.dataset.nationalId, row.querySelector('[data-national-id]')?.dataset.nationalId,
+      row.cells?.[identityIndex]?.textContent, ...labelledNumbers, ...numberAttributes].map(normalize)
+      .filter(value => audit ? auditIdentityNumber(value) : /^\d{10}$/.test(value)));
+  }
+
+  function loginStudent(row, heading, listedClass) {
+    const keys = labelledStudentIdentities(row, heading);
+    const classroom = displayedStudentClass(row);
     return { key: keys.size === 1 ? keys.values().next().value : '', classroom: classroom || (listedClass === false ? 'بلا فصل' : '') };
   }
 
-  function inspect(group, doc, listedClass) {
+  function profileIdentity(doc, name) {
+    const markers = doc.querySelectorAll('h2,h3,h4,h5,h6,.card-title,[data-student-name],strong,b,p,span,div');
+    const results = new Set();
+    for (const node of markers) {
+      if (normalize(node.dataset.studentName || node.textContent) !== name) continue;
+      let area = node.parentElement;
+      for (let level = 0; level < 4 && area && area !== doc.body; level++, area = area.parentElement) {
+        if (area.matches('form,main') || area.querySelector('input:not([type="hidden"]), select, textarea')) break;
+        const digits = new Set();
+        const walker = doc.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          if (walker.currentNode.parentElement.closest('script,style,template,[hidden]')) continue;
+          const number = normalize(walker.currentNode.textContent);
+          if (auditIdentityNumber(number)) digits.add(number);
+        }
+        if (!digits.size) continue;
+        for (const number of digits) results.add(number);
+        break;
+      }
+    }
+    return results;
+  }
+
+  function nativeProfileIdentities(doc) {
+    const result = new Set();
+    for (const element of doc.querySelectorAll('input#NationalId, input[name="NationalId" i], input[name$=".NationalId" i], .mb-0.fw-medium.mx-3 small')) {
+      const number = normalize(valueOf(element).replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ''))
+        .replace(/^(?:رقم\s+)?(?:الهوي[ةه](?: الوطنية)?|السجل المدني|الاقام[ةه])\s*[:：]\s*/, '');
+      if (auditIdentityNumber(number)) result.add(number);
+    }
+    return result;
+  }
+
+  function inspect(group, doc, listedClass, student) {
     if (group === 'classes') {
       const grid = [...doc.querySelectorAll('table')].find(table =>
         [...table.rows].some(row => [...row.cells].filter(cell => /^(?:الحص[ةه]|حص[ةه])\s+/.test(normalize(cell.textContent))).length >= 2));
@@ -338,6 +425,23 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
         : ['غير متحقق', 'تعذّر التحقق من بعض خانات جدول الفصل'];
     }
     const values = doc ? formFields(doc) : new Map();
+    let identity;
+    let identityConflict = false;
+    if (student) {
+      const explicit = values.get(identityField);
+      const candidates = new Set([...(explicit ?? []), ...student.identities].map(normalize).filter(auditIdentityNumber));
+      if (doc) for (const number of nativeProfileIdentities(doc)) candidates.add(number);
+      if (!candidates.size && doc) {
+        for (const number of profileIdentity(doc, student.name)) candidates.add(number);
+      }
+      if (candidates.size === 1) {
+        identity = candidates.values().next().value;
+        values.set(identityField, [identity]);
+      } else if (candidates.size > 1 || explicit?.some(present)) {
+        identityConflict = candidates.size > 1;
+        values.delete(identityField);
+      }
+    }
     const issues = [];
     const unavailable = [];
     const assigned = group === 'students' ? listedClass ?? (doc ? studentClass(doc) : null) : null;
@@ -351,9 +455,11 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       else if (!entries.some(present)) issues.push(field + ' ناقص');
       else if (field === 'رقم الجوال' && entries.filter(present).some(value => !validMobile(value))) issues.push('صيغة رقم الجوال تحتاج مراجعة');
     }
-    if (issues.length) return [assigned === false ? 'نقص' : 'للمراجعة', issues.join(' · '), unavailable];
-    if (unavailable.length) return ['غير متحقق', 'تعذّر التحقق من: ' + unavailable.join('، '), unavailable];
-    return ['مكتمل', 'الحقول المفحوصة مكتملة', unavailable];
+    const identityNote = identityLengthNote(identity);
+    if (identityNote) issues.push(identityNote);
+    if (issues.length) return [assigned === false ? 'نقص' : 'للمراجعة', issues.join(' · '), unavailable, identity, identityConflict];
+    if (unavailable.length) return ['غير متحقق', 'تعذّر التحقق من: ' + unavailable.join('، '), unavailable, identity, identityConflict];
+    return ['مكتمل', 'الحقول المفحوصة مكتملة', unavailable, identity, identityConflict];
   }
 
   async function discoverRecords(group, signal, classroomStudents = false, loginRoster = null, forPlans = false) {
@@ -471,7 +577,9 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
               continue;
             }
             const listedClass = group === 'students' ? studentClass(row) : null;
-            records.set(target.href, { name, url: target, listedClass, ...(loginRoster ? loginStudent(row, heading, listedClass) : {}) });
+            const studentData = loginRoster ? loginStudent(row, heading, listedClass)
+              : group === 'students' ? { identities: labelledStudentIdentities(row, heading, { audit: true }), classroom: displayedStudentClass(row) } : {};
+            records.set(target.href, { name, url: target, listedClass, ...studentData });
           }
         }
       }
@@ -489,20 +597,120 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       while (index < jobs.length) {
         signal.throwIfAborted();
         const position = index++;
-        const { name, url, listedClass } = jobs[position];
+        const { name, url, listedClass, identities } = jobs[position];
+        const student = group === 'students' ? { name, identities: identities ?? [] } : undefined;
         try {
-          rows[position] = [name, ...inspect(group, await read(url, signal), listedClass)];
+          const doc = await read(url, signal, '', Boolean(student), Boolean(student));
+          rows[position] = [name, ...inspect(group, doc, listedClass, student)];
+          if (student && rows[position][3]?.includes(identityField) && !jobs[position].classroom && listedClass !== false) {
+            jobs[position].classroom = displayedStudentClass(doc);
+          }
           readCount += 1;
         } catch {
           signal.throwIfAborted();
-          rows[position] = listedClass === false ? [name, ...inspect(group, null, listedClass)]
+          rows[position] = listedClass === false ? [name, ...inspect(group, null, listedClass, student)]
             : [name, 'غير متحقق', 'تعذّرت قراءة السجل'];
         }
         progress(++completed, jobs.length);
       }
     }));
+    if (group === 'students') await recoverStudentIdentities(jobs, rows, incomplete, signal, progress);
     if (incomplete) rows.push(['—', 'غير متحقق', 'تغطية القسم ناقصة. افتح صفحة الإدارة التابعة للمدرسة ثم أعد التحقق.']);
     return { rows, readCount, incomplete };
+  }
+
+  const classNameKey = name => normalize((name ?? '').split(/\s+[-–—]\s+/).at(-1)).replace(/[^\p{L}\p{N}]/gu, '');
+
+  async function classIdentityEntries(url, signal) {
+    const pages = new Map([[url.href, url]]);
+    const seen = new Set();
+    const entries = [];
+    while (pages.size && seen.size < 30) {
+      const [href, page] = pages.entries().next().value;
+      pages.delete(href);
+      seen.add(href);
+      const doc = await read(page, signal, '', true);
+      for (const row of doc.querySelectorAll('tbody tr, .card, .box, [data-student-name]')) {
+        const heading = row.closest('table')?.tHead?.rows[0];
+        const identities = labelledStudentIdentities(row, heading, { audit: true, includeStudentNumber: true });
+        if (identities.size !== 1) continue;
+        const nameIndex = [...heading?.cells ?? []].findIndex(cell => /^(?:اسم الطالب|الاسم(?: الكامل)?)$/.test(normalize(cell.textContent)));
+        const name = normalize(row.dataset.studentName || row.cells?.[nameIndex]?.textContent
+          || row.querySelector('[data-name], .card-title, h3, h4, h5, h6, strong')?.textContent);
+        const ids = new Set([...row.querySelectorAll('a[href]')].map(control => link(control, page))
+          .filter(target => target && routes.students.test(target.pathname)).map(studentLinkId).filter(Boolean));
+        if (ids.size > 1) continue;
+        entries.push({ name, studentId: ids.values().next().value, identity: identities.values().next().value });
+      }
+      for (const control of doc.querySelectorAll('a[href]')) {
+        if (control.closest('.disabled, [aria-disabled="true"]')) continue;
+        const target = link(control, page);
+        if (!target || target.pathname.replace(/\/$/, '') !== url.pathname.replace(/\/$/, '') || seen.has(target.href)) continue;
+        if ([...target.searchParams].some(([key, value]) => pageParameter.test(key) && /^\d+$/.test(value))) pages.set(target.href, target);
+      }
+    }
+    return pages.size ? [] : entries;
+  }
+
+  async function recoverStudentIdentities(jobs, rows, directoryIncomplete, signal, progress) {
+    const pending = jobs.flatMap((job, index) =>
+      rows[index][3]?.includes(identityField) && !rows[index][5] && job.listedClass !== false
+        ? [{ ...job, index, studentId: studentLinkId(job.url) }] : []);
+    if (!pending.length) return;
+    const limited = AbortSignal.any([signal, AbortSignal.timeout(32000)]);
+    const matches = new Map();
+    const nameCounts = new Map();
+    for (const { name } of jobs) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    try {
+      progress(0, pending.length, 'التحقق من أرقام الهوية من قوائم الفصول…');
+      const { records } = await discoverRecords('classes', limited, true);
+      const targets = new Map();
+      for (const student of pending) {
+        const classroom = classNameKey(student.classroom);
+        const candidates = classroom ? records.filter(record => classNameKey(record.name) === classroom) : [];
+        const eligible = candidates.length === 1 ? candidates : student.studentId ? records : [];
+        for (const record of eligible) {
+          if (!targets.has(record.url.href)) targets.set(record.url.href, { url: record.url, students: [] });
+          targets.get(record.url.href).students.push({
+            ...student, allowName: !directoryIncomplete && candidates.length === 1 && nameCounts.get(student.name) === 1,
+          });
+        }
+      }
+      const queue = [...targets.values()];
+      let next = 0;
+      let done = 0;
+      await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+        while (next < queue.length && !limited.aborted) {
+          const { url, students } = queue[next++];
+          try {
+            const entries = await classIdentityEntries(url, limited);
+            for (const student of students) {
+              for (const entry of entries) {
+                const sameId = student.studentId && entry.studentId && student.studentId === entry.studentId;
+                const sameName = student.allowName && (!student.studentId || !entry.studentId) && student.name === entry.name;
+                if (!sameId && !sameName) continue;
+                if (!matches.has(student.index)) matches.set(student.index, new Set());
+                matches.get(student.index).add(entry.identity);
+              }
+            }
+          } catch { signal.throwIfAborted(); }
+          progress(++done, queue.length, 'التحقق من أرقام الهوية من قوائم الفصول…');
+        }
+      }));
+    } catch { signal.throwIfAborted(); }
+    signal.throwIfAborted();
+    for (const [index, candidates] of matches) {
+      if (candidates.size !== 1) continue;
+      const row = rows[index];
+      row[4] = candidates.values().next().value;
+      row[3] = row[3].filter(field => field !== identityField);
+      const warning = identityLengthNote(row[4]);
+      if (row[1] === 'غير متحقق') {
+        const remaining = row[3].length ? 'تعذّر التحقق من: ' + row[3].join('، ') : '';
+        row[1] = warning ? 'للمراجعة' : remaining ? 'غير متحقق' : 'مكتمل';
+        row[2] = [warning, remaining].filter(Boolean).join(' · ') || 'الحقول المفحوصة مكتملة';
+      } else if (warning) row[2] += ' · ' + warning;
+    }
   }
 
   start.addEventListener('click', async () => {
@@ -521,10 +729,10 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       for (const group of groups) {
         progressBar.removeAttribute('value');
         status.textContent = 'جاري قراءة ' + group.title + '…';
-        const { rows, readCount, incomplete } = await collect(group.key, operation.signal, (done, total) => {
+        const { rows, readCount, incomplete } = await collect(group.key, operation.signal, (done, total, detail) => {
           progressBar.max = total;
           progressBar.value = done;
-          status.textContent = group.title + ' · ' + done + ' من ' + total;
+          status.textContent = (detail || group.title) + ' · ' + done + ' من ' + total;
         });
         totalRead += readCount;
         if (incomplete || rows.some(row => row[1] === 'غير متحقق' || row[3]?.length)) incompleteSections += 1;
@@ -545,7 +753,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
         }
         counts.append(summary);
         const visibleRows = group.key === 'students'
-          ? rows.filter(([, state]) => state === 'للمراجعة' || state === 'نقص') : rows;
+          ? rows.filter(([, state, , fields]) => state === 'للمراجعة' || state === 'نقص' || fields?.includes(identityField)) : rows;
         result.append(reportSection(group, visibleRows));
       }
       status.textContent = totalRead === 0 ? 'لم تُقرأ أي سجلات من مدرستي.' : incompleteSections
@@ -565,7 +773,9 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
   dialog.addEventListener('close', () => active?.abort());
   get('data-check-close').addEventListener('click', () => dialog.close());
   pdf.addEventListener('click', () => {
-    if (!globalThis.TaqareeriPrint(result, counts, school.localDate(), status.textContent, 'تقرير التحقق من نقص البيانات')) {
+    const orientation = get('data-check-orientation').value === 'portrait' ? 'portrait' : 'landscape';
+    const printStyles = studentTableStyles + `@page { size: A4 ${orientation}; margin: 11mm; }`;
+    if (!globalThis.TaqareeriPrint(result, counts, school.localDate(), status.textContent, 'تقرير التحقق من نقص البيانات', printStyles)) {
       status.textContent = 'اسمح بفتح نافذة التقرير في كروم.';
     }
   });
