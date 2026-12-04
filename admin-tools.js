@@ -26,7 +26,19 @@ globalThis.TaqareeriAdminTools = (shadow, school) => {
     .tq-admin .admin-results a, .tq-admin a { color:#0c6156; }
     .tq-admin .admin-assignment-link { display:inline-block; padding:5px 10px; border:1px solid #bfd3cd; border-radius:7px; text-decoration:none; }
     .tq-admin .admin-assignment-link:hover { background:#e5f2ee; }
-    .tq-admin .admin-assignment-table :is(th, td):nth-child(n+2) { text-align:center; vertical-align:middle; }
+    .tq-admin :is(.admin-assignment-table, .admin-insights-table) :is(th, td):nth-child(n+2) { text-align:center; vertical-align:middle; }
+    .tq-admin .admin-performance-table { table-layout:auto; }
+    .tq-admin .admin-performance-table :is(td, thead th:not(:first-child)) { text-align:center; }
+    .tq-admin .admin-results .admin-performance-table .performance-single-line { white-space:nowrap; overflow-wrap:normal; }
+    .tq-admin .admin-performance-table tbody :is(th, td) { vertical-align:middle; }
+    .tq-admin .admin-performance-table tbody:nth-of-type(odd) :is(th, td) { background:#eaf4f0; }
+    .tq-admin .admin-performance-table tbody:nth-of-type(even) :is(th, td) { background:#f5f7fb; }
+    .tq-admin .admin-performance-table tbody + tbody tr:first-child > * { border-top:2px solid #aac5be; }
+    .tq-admin .admin-performance-table tbody th { position:static; text-align:right; }
+    .tq-admin .admin-insights-settings { border:1px solid #d2e2dc; border-radius:9px; padding:0 12px; margin:0 0 12px; }
+    .tq-admin .admin-insights-settings legend { padding-inline:5px; font-weight:600; }
+    .tq-admin .admin-insights-settings label:has(input[type="checkbox"]) { display:flex; align-items:center; }
+    .tq-admin .admin-insights-settings input[type="checkbox"] { accent-color:#12665d; }
     .tq-admin .admin-assignment-empty { color:#a12d23; }
     .tq-admin .admin-results td { white-space:pre-line; }
     .tq-admin .admin-results .admin-problem td { background:#fae0d7; color:#7d301a; }
@@ -111,8 +123,8 @@ globalThis.TaqareeriAdminTools = (shadow, school) => {
     return table;
   }
 
-  function pdf(title, content, note = '', styles = '') {
-    if (!globalThis.TaqareeriPrint(content, element('div'), school.localDate(), note, title, styles)) {
+  function pdf(title, content, note = '', styles = '', preparePreview) {
+    if (!globalThis.TaqareeriPrint(content, element('div'), school.localDate(), note, title, styles, preparePreview)) {
       throw Error('اسمح بفتح نافذة الطباعة في Chrome.');
     }
   }

@@ -27,6 +27,28 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
   const same = (a, b) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
   const param = (url, name) => [...url.searchParams].find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1];
 
+  function courseName(path) {
+    const afterCurriculum = /(?:^|[-–—]\s*)مقررات العام الدراسي\s*[-–—]\s*(.+)$/u.exec(path)?.[1];
+    if (afterCurriculum) return afterCurriculum;
+    const parts = path.split(/\s+[-–—]\s+/);
+    const firstName = parts.findIndex(part => !/^(?:المرحلة|الثانوية العامة|المسار|السنة|الصف)(?:\s|$)/u.test(part));
+    return firstName > 0 ? parts.slice(firstName).join(' - ') : path;
+  }
+
+  function educationAdministration(doc) {
+    const caption = /^(?:اداره التعليم|الاداره التعليميه|اداره التربيه والتعليم)(?=\s*[:：]|$)/u;
+    const explicit = [...doc.querySelectorAll('[data-education-administration], #EducationAdministrationName, [name="EducationAdministrationName" i]')]
+      .map(node => node.getAttribute('data-education-administration') ?? node.value ?? node.textContent);
+    for (const label of doc.querySelectorAll('label, dt, [data-label]')) {
+      if (!caption.test(key(label.getAttribute('data-label') ?? label.textContent))) continue;
+      const inline = clean(label.textContent).match(/^[^:：]*[:：]\s*(.+)$/u)?.[1];
+      explicit.push(label.control?.value || inline || (label.hasAttribute('data-label') ? label.textContent : label.nextElementSibling?.textContent));
+    }
+    const values = new Set(explicit.map(clean).filter(value => value.length <= 150 && /\p{L}/u.test(value)
+      && !caption.test(key(value)) && !/^(?:اختر|حدد|غير متاح)(?:\s|$)/u.test(key(value))));
+    return values.size === 1 ? values.values().next().value : '';
+  }
+
   function route(value, path) {
     const url = new URL(value || '', location.origin);
     if (url.origin !== location.origin || !same(url.pathname.replace(/\/$/, ''), path)) {
@@ -91,7 +113,7 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
     throw Error('تعذّر استكمال جميع صفحات التقرير.');
   }
 
-  async function readDirectory(id, signal) {
+  async function readDirectory(id, signal, includeReportHeader) {
     const page = new URL(directory + '/EducationalReports', location.origin);
     page.searchParams.set('SchoolId', id);
     const html = await read(page, signal);
@@ -118,7 +140,8 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
       }
       return rows;
     });
-    return { teachers, semester: semester.value, period: clean(semester.selectedOptions?.[0]?.textContent) };
+    return { teachers, semester: semester.value, period: clean(semester.selectedOptions?.[0]?.textContent),
+      ...(includeReportHeader && { schoolName: school.currentSchoolName(id, doc), administration: educationAdministration(doc) }) };
   }
 
   function count(value) {
@@ -173,9 +196,9 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
     return { ...teacher, courses };
   }
 
-  async function readAll(id, signal, update) {
+  async function readAll(id, signal, update, includeReportHeader) {
     update('جاري قراءة دليل المعلمين والفصل الدراسي…');
-    const list = await readDirectory(id, signal);
+    const list = await readDirectory(id, signal, includeReportHeader);
     const records = new Array(list.teachers.length);
     let cursor = 0;
     let completed = 0;
@@ -207,11 +230,6 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
   }
 
   const performanceFields = ['واجبات الحصص', 'اختبارات الحصص', 'أنشطة الحصص', 'واجبات الحصص المصححة'];
-  function total(courses, label) {
-    const values = courses.map(course => course.data[label]);
-    return values.length && values.every(value => value != null) ? values.reduce((a, b) => a + b, 0) : null;
-  }
-
   async function readPreparation(start, signal, update) {
     const calendar = await chrome.runtime.sendMessage({ type: 'taqareeri:weekly-calendar' }).catch(() => null);
     signal.throwIfAborted();
@@ -239,6 +257,35 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
 
   const titles = { cumulative: 'مؤشرات المعلمين التراكمية', performance: 'تقرير أداء المعلمين' };
   const groups = [['التحضير والمشاركة', metrics.slice(0, 10)], ['الواجبات والتصحيح', metrics.slice(10, 17)], ['الاختبارات والأنشطة', metrics.slice(17)]];
+  const printStyles = `
+    .insights-masthead { display:grid; grid-template-columns:minmax(0,1fr) 28mm minmax(0,1fr); align-items:center;
+      gap:5mm; margin:0 0 3mm; padding:0 3mm 3mm; border-bottom:1pt solid #12665d; color:#133d40;
+      font-size:9pt; text-align:center; overflow-wrap:anywhere; break-inside:avoid; }
+    .insights-masthead strong, .insights-masthead span { display:block; }
+    .insights-masthead img { display:block; width:auto; max-width:24mm; max-height:15mm; margin:auto; }
+    .insights-masthead ~ h1 { text-align:center; margin-bottom:2mm; }
+    .insights-masthead ~ p { text-align:center; }
+    .insights-print-table :is(th, td) { vertical-align:middle; }
+    .insights-print-table :is(th, td):nth-child(n+2) { text-align:center; }
+    .insights-print-table th:first-child { width:15%; }
+    .insights-print-table th:nth-child(2) { width:15%; }
+    .insights-print-table th:last-child { width:10%; }
+    .insights-print-table tbody td:first-child { font-weight:600; }
+    @media print { .insights-print-table thead th { white-space:normal; } }
+  `;
+  const performancePrintStyles = `
+    .admin-performance-table { table-layout:auto; }
+    .admin-performance-table :is(th, td) { vertical-align:middle; }
+    .admin-performance-table :is(td, thead th:not(:first-child)) { text-align:center; }
+    .admin-performance-table thead th:first-child { width:18%; }
+    .admin-performance-table thead th:nth-child(2) { width:25%; }
+    .admin-performance-table thead th:nth-child(3) { width:21%; }
+    .admin-performance-table tbody:nth-of-type(odd) :is(th, td) { background:#eaf4f0; print-color-adjust:exact; }
+    .admin-performance-table tbody:nth-of-type(even) :is(th, td) { background:#f5f7fb; print-color-adjust:exact; }
+    .admin-performance-table tbody + tbody tr:first-child > * { border-top:1pt solid #aac5be; }
+    @media print { .admin-performance-table thead th { white-space:normal; } }
+    .admin-performance-table .performance-single-line { white-space:nowrap; overflow-wrap:normal; }
+  `;
   const dialogs = new Map();
   function create(type) {
     const panel = ui.panel(titles[type]);
@@ -246,6 +293,8 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
     const filters = ui.element('div', null, { class: 'admin-form' });
     const search = ui.field(filters, 'بحث بالمعلم أو المادة', 'input', { type: 'search' });
     let week, metric;
+    let settings, administration, schoolName, year, term, date, logo;
+    let activeSchool = '';
     if (isPerformance) {
       week = ui.field(filters, 'الأسبوع المراد قياس التحضير فيه', 'input', { type: 'date', required: '' });
       const today = school.localDate();
@@ -254,30 +303,139 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
     } else {
       metric = ui.field(filters, 'مجموعة المؤشرات', 'select');
       for (const [index, [name]] of groups.entries()) metric.append(ui.element('option', name, { value: index }));
+      settings = ui.element('fieldset', null, { class: 'admin-insights-settings' });
+      const fields = ui.element('div', null, { class: 'admin-form' });
+      administration = ui.field(fields, 'إدارة التعليم', 'input', { maxlength: 150 });
+      schoolName = ui.field(fields, 'اسم المدرسة', 'input', { maxlength: 150 });
+      year = ui.field(fields, 'العام الدراسي', 'input', { maxlength: 40 });
+      term = ui.field(fields, 'الفصل الدراسي', 'input', { maxlength: 50 });
+      date = ui.field(fields, 'تاريخ التقرير', 'input', { type: 'date', readonly: '' });
+      logo = ui.field(fields, 'إضافة شعار وزارة التعليم', 'input', { type: 'checkbox' });
+      settings.append(ui.element('legend', 'ترويسة التقرير'), fields);
     }
     panel.controls.before(filters);
+    if (settings) panel.controls.before(settings);
     let data;
     let visible = [];
+    let teacherGroups = [];
     let columns = [];
     let note = '';
 
+    function setReportContext(id, incoming) {
+      if (!settings) return;
+      if (activeSchool !== id) {
+        activeSchool = id;
+        for (const field of [administration, schoolName, year, term]) field.value = '';
+        data = undefined;
+        visible = [];
+        panel.results.replaceChildren();
+        panel.status.textContent = '';
+      }
+      if (id) {
+        schoolName.value ||= school.currentSchoolName(id) || incoming?.schoolName || '';
+        administration.value ||= educationAdministration(document) || incoming?.administration || '';
+      }
+      date.value = school.localDate();
+    }
+
+    function reportTable() {
+      const table = ui.table(columns, visible);
+      if (!isPerformance) {
+        table.classList.add('admin-insights-table');
+        return table;
+      }
+      table.classList.add('admin-performance-table');
+      const headings = table.tHead.rows[0].cells;
+      headings[1].classList.add('performance-single-line');
+      headings[2].classList.add('performance-single-line');
+      const source = table.tBodies[0];
+      for (const group of teacherGroups) {
+        const body = table.createTBody();
+        const count = group.length;
+        for (let index = 0; index < count; index++) {
+          const row = source.rows[0];
+          const name = row.cells[0];
+          row.cells[1].classList.add('performance-single-line');
+          const prep = row.cells[2];
+          if (index === 0) {
+            name.replaceWith(ui.element('th', name.textContent, { scope: 'rowgroup', rowspan: count }));
+            prep.classList.add('performance-single-line');
+            prep.rowSpan = count;
+          } else {
+            name.remove();
+            prep.remove();
+          }
+          body.append(row);
+        }
+      }
+      source.remove();
+      return table;
+    }
+
+    function printCumulative() {
+      date.value = school.localDate();
+      const table = reportTable();
+      table.classList.add('insights-print-table');
+      const fields = {
+        administration: clean(administration.value), school: clean(schoolName.value),
+        year: clean(year.value), term: clean(term.value), date: date.value, logo: logo.checked,
+      };
+      const group = groups[Number(metric.value)][0];
+      ui.pdf(titles[type], table, group + ' · ' + note, printStyles, content => {
+        const doc = content.ownerDocument;
+        const masthead = doc.createElement('section');
+        masthead.className = 'insights-masthead';
+        const identity = doc.createElement('div');
+        const brand = doc.createElement('div');
+        const period = doc.createElement('div');
+        function line(parent, text, tag = 'span') {
+          const node = doc.createElement(tag);
+          node.textContent = text;
+          parent.append(node);
+          return node;
+        }
+        if (fields.administration) line(identity, fields.administration);
+        if (fields.school) line(identity, fields.school, 'strong');
+        const dateLine = line(period, 'تاريخ التقرير ');
+        line(dateLine, fields.date, 'bdi').dir = 'ltr';
+        if (fields.term) line(period, 'الفصل الدراسي ' + fields.term);
+        if (fields.year) line(period, 'العام الدراسي ' + fields.year);
+        masthead.append(identity, brand, period);
+        doc.querySelector('h1').before(masthead);
+        if (!fields.logo) return;
+        const image = doc.createElement('img');
+        image.alt = 'شعار وزارة التعليم';
+        image.src = chrome.runtime.getURL('icons/ministry-of-education.png');
+        brand.append(image);
+        return image.decode().catch(() => {
+          image.remove();
+          panel.status.textContent = 'تعذّر عرض شعار وزارة التعليم في معاينة الطباعة.';
+        });
+      });
+    }
+
     function render() {
       if (!data) return;
+      const query = key(search.value);
+      const matches = row => key(row.slice(0, 2).join(' ')).includes(query);
       if (isPerformance) {
-        columns = ['المعلم', 'المقررات', 'التحضير في الأسبوع', ...performanceFields, 'حالة الإحصاءات التراكمية'];
-        visible = data.records.map(row => [row.name, [...new Set(row.courses?.map(course => course.name) ?? [])].join('، ') || '—',
-          preparation(data.prep.byId.get(row.id.toLowerCase())), ...performanceFields.map(label => total(row.courses ?? [], label)),
-          row.error ? 'تعذّرت القراءة' : row.courses.length ? 'مقروءة' : 'بلا مقررات']);
+        columns = ['المعلم', 'المقرر', 'التحضير الأسبوعي للمعلم', ...performanceFields, 'حالة الإحصاءات التراكمية'];
+        teacherGroups = data.records.map(row => {
+          const prep = preparation(data.prep.byId.get(row.id.toLowerCase()));
+          const courses = row.courses?.length ? row.courses : [null];
+          return courses.map(course => [row.name, course ? courseName(course.name) : '—', prep,
+            ...performanceFields.map(label => course?.data[label] ?? null),
+            row.error ? 'تعذّرت القراءة' : course ? 'مقروءة' : 'بلا مقررات']).filter(matches);
+        }).filter(group => group.length);
+        visible = teacherGroups.flat();
       } else {
         const selected = groups[Number(metric.value)][1].map(([title]) => title);
         columns = ['المعلم', 'المقرر', ...selected, 'القراءة'];
         visible = data.records.flatMap(row => row.courses?.length
-          ? row.courses.map(course => [row.name, course.name, ...selected.map(label => course.data[label]), 'مقروء'])
-          : [[row.name, '—', ...selected.map(() => null), row.error ? 'تعذّرت القراءة' : 'بلا مقررات']]);
+          ? row.courses.map(course => [row.name, courseName(course.name), ...selected.map(label => course.data[label]), 'مقروء'])
+          : [[row.name, '—', ...selected.map(() => null), row.error ? 'تعذّرت القراءة' : 'بلا مقررات']]).filter(matches);
       }
-      const query = key(search.value);
-      visible = visible.filter(row => key(row.slice(0, 2).join(' ')).includes(query));
-      panel.results.replaceChildren(visible.length ? ui.table(columns, visible) : ui.element('p', 'لا توجد نتائج مطابقة.'));
+      panel.results.replaceChildren(visible.length ? reportTable() : ui.element('p', 'لا توجد نتائج مطابقة.'));
     }
     search.addEventListener('input', render);
     metric?.addEventListener('change', render);
@@ -285,7 +443,7 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
       if (week && !week.reportValidity()) return;
       panel.run(async (signal, update) => {
         const id = ui.schoolScope();
-        const incoming = await readAll(id, signal, update);
+        const incoming = await readAll(id, signal, update, !isPerformance);
         let caption = incoming.period || 'الفصل الدراسي الحالي';
         if (week) {
           const start = school.shiftDate(week.value, -school.weekday(week.value));
@@ -297,6 +455,7 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
         }
         signal.throwIfAborted();
         if (!same(id, ui.schoolScope())) throw Error('تغيّرت المدرسة أثناء القراءة.');
+        setReportContext(id, incoming);
         data = incoming;
         const failed = data.records.filter(row => row.error).length;
         note = `${caption} · ${data.records.length} معلّمًا` + (failed ? ` · تعذّرت قراءة ${failed}` : '');
@@ -306,7 +465,10 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
     }, true);
     const pdf = ui.button('تقرير PDF', () => {
       if (!visible.length) { panel.status.textContent = 'اقرأ التقرير أولًا.'; return; }
-      try { ui.pdf(titles[type], ui.table(columns, visible), note); }
+      try {
+        if (isPerformance) ui.pdf(titles[type], reportTable(), note, performancePrintStyles);
+        else printCumulative();
+      }
       catch (error) { panel.status.textContent = error.message; }
     });
     const csv = ui.button('تنزيل Excel ‎(CSV)', () => {
@@ -314,7 +476,10 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
       else panel.status.textContent = 'اقرأ التقرير أولًا.';
     });
     panel.controls.prepend(load, pdf, csv);
-    return panel.open;
+    return () => {
+      if (settings) setReportContext(school.selectedSchoolId());
+      panel.open();
+    };
   }
 
   return type => {

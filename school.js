@@ -1625,5 +1625,5 @@ globalThis.TaqareeriSchool = (() => {
   }
 
   return { loadTeachers, selectedSchoolId, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames, referenceSubject,
-    localDate, weekday, shiftDate, weekdays, ordinals, noSchedule, breakPeriod, currentSchoolName: id => schoolName(document, id) };
+    localDate, weekday, shiftDate, weekdays, ordinals, noSchedule, breakPeriod, currentSchoolName: (id, doc = document) => schoolName(doc, id) };
 })();
