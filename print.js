@@ -46,7 +46,7 @@ globalThis.TaqareeriPrint = (content, counts, date, result, titleText = 'تقر�
       button { font: inherit; padding: 5px 12px; cursor: pointer; margin-bottom: 12px; }
     }
     @media print {
-      button { display: none; }
+      button, .report-print-status { display: none; }
       thead { print-color-adjust: exact; }
       thead th { white-space: nowrap; }
       .audit-section + .audit-section { break-before: page; }
@@ -57,7 +57,25 @@ globalThis.TaqareeriPrint = (content, counts, date, result, titleText = 'تقر�
   const printButton = doc.createElement('button');
   printButton.type = 'button';
   printButton.textContent = 'طباعة أو حفظ PDF';
-  printButton.addEventListener('click', () => preview.print());
+  const printStatus = doc.createElement('p');
+  printStatus.className = 'report-print-status';
+  printStatus.setAttribute('role', 'status');
+  printStatus.hidden = true;
+  function showPrintStatus(message) {
+    if (preview.closed) return;
+    printStatus.textContent = message;
+    printStatus.hidden = false;
+  }
+  function printReport() {
+    if (preview.closed) return;
+    printStatus.hidden = true;
+    try {
+      preview.print();
+    } catch {
+      showPrintStatus('تعذّر فتح نافذة الطباعة. جرّب الطباعة مرة أخرى من هذه المعاينة.');
+    }
+  }
+  printButton.addEventListener('click', printReport);
   const title = doc.createElement('h1');
   title.textContent = titleText;
   const summary = doc.createElement('p');
@@ -68,8 +86,23 @@ globalThis.TaqareeriPrint = (content, counts, date, result, titleText = 'تقر�
   totals.hidden = false;
   const contentCopy = doc.importNode(content, true);
   contentCopy.removeAttribute('id');
-  doc.body.replaceChildren(printButton, title, summary, totals, contentCopy);
-  preparePreview?.(contentCopy);
-  preview.print();
+  doc.body.replaceChildren(printButton, printStatus, title, summary, totals, contentCopy);
+  try {
+    const ready = preparePreview?.(contentCopy);
+    if (typeof ready?.then === 'function') {
+      printButton.disabled = true;
+      void Promise.resolve(ready).then(() => {
+        if (preview.closed) return;
+        printButton.disabled = false;
+        printReport();
+      }).catch(() => {
+        if (preview.closed) return;
+        printButton.disabled = false;
+        showPrintStatus('لم يكتمل تجهيز المعاينة. يمكنك المحاولة من جديد عبر زر الطباعة.');
+      });
+    } else printReport();
+  } catch {
+    showPrintStatus('لم يكتمل تجهيز المعاينة. يمكنك المحاولة من جديد عبر زر الطباعة.');
+  }
   return true;
 };

@@ -62,7 +62,10 @@
     pending.then(version => {
       const installed = chrome.runtime.getManifest().version;
       sendResponse(isNewer(version, installed) ? { version, url: downloadUrl(version) } : null);
-    }, () => sendResponse(null));
+    }).catch(() => {
+      try { sendResponse(null); }
+      catch { /* The requesting tab may have closed. */ }
+    });
     return true;
   });
 })();

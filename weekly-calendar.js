@@ -93,6 +93,9 @@ async function loadCalendar() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type !== 'taqareeri:weekly-calendar' || sender.id !== chrome.runtime.id) return;
   pendingCalendar ??= loadCalendar().finally(() => { pendingCalendar = null; });
-  pendingCalendar.then(sendResponse, () => sendResponse({ calendar: null, term: null }));
+  pendingCalendar.then(sendResponse).catch(() => {
+    try { sendResponse({ calendar: null, term: null }); }
+    catch { /* The requesting tab may have closed. */ }
+  });
   return true;
 });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "تقاريري | متابعة التحضير",
-  "version": "0.5.87",
+  "version": "0.5.88",
   "description": "تقارير التحضير اليومية والأسبوعية لمعلمي المدرسة الحالية في مدرستي.",
   "icons": {
     "16": "icons/taqareeri-16.png",
@@ -21,7 +21,7 @@
   "background": { "service_worker": "background.js" },
   "web_accessible_resources": [
     {
-      "resources": ["icons/taqareeri-48.png", "icons/taqareeri-128.png"],
+      "resources": ["icons/taqareeri-48.png", "icons/taqareeri-128.png", "icons/ministry-of-education.png"],
       "matches": ["https://schools.madrasati.sa/*"]
     }
   ],

@@ -6,8 +6,12 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     engagement: { title: 'تفاعل الطلاب', columns: ['الطالب', 'الفصل', 'الواجبات', 'الاختبارات', 'الأنشطة'] },
     'school-daily': { title: 'لوحة المدرسة اليومية' },
   };
+  const trackingTemplate = 'كشف متابعة';
+  const periodExamTemplate = 'كشف رصد درجة اختبار الفترة';
   const templates = {
     'المتابعة الأسبوعية': school.weekdays,
+    [trackingTemplate]: ['الواجبات', 'المشاركة', 'المشاريع', 'الحضور'],
+    [periodExamTemplate]: ['درجة الاختبار'],
     'الواجبات': ['الواجب', 'التسليم', 'ملاحظات'],
     'المشاركة': ['المشاركة', 'ملاحظات'],
     'الدرجات': ['الدرجة', 'الدرجة الكاملة', 'ملاحظات'],
@@ -47,6 +51,62 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     .dashboard-card { break-inside: avoid; box-shadow: none; padding: 8pt; }
     .dashboard-gauge { width: 55pt; }
   `;
+  const studentSheetStyles = `
+    .student-sheet .sheet-entry { display: block; min-width: 0; min-height: 1.4em; }
+    .student-sheet[data-period-exam][data-layout="squares"] .sheet-entry { display: grid; place-items: center; box-sizing: border-box;
+      width: 1.9em; height: 1.9em; margin-inline: auto; border: 1px solid #617b79; background: #fff; }
+    .student-sheet .sheet-entry:focus { outline: 2px solid #136b60; outline-offset: 1px; }
+    .student-sheet[data-period-exam] thead th:first-child { width: 10%; }
+    .student-sheet[data-period-exam] thead th:nth-child(2) { width: 62%; }
+    .student-sheet[data-period-exam] tr > * { text-align: center; vertical-align: middle; }
+    .student-sheet.sheet-grid { table-layout: fixed; border-collapse: collapse; width: 100%; }
+    .student-sheet.sheet-grid :is(th, td) { position: static; border: 1px solid #9aaca9; padding: 2px; vertical-align: middle; text-align: center; }
+    .student-sheet.sheet-grid .sheet-number { width: 4%; }
+    .student-sheet.sheet-grid .sheet-student { width: 24%; }
+    .student-sheet.sheet-grid tbody .sheet-student { text-align: start; padding-inline: 6px; }
+    .student-sheet.sheet-grid .sheet-group { font-weight: 700; color: #173b40; background: var(--sheet-band); white-space: normal; }
+    .student-sheet.sheet-grid .sheet-cell { padding: 0; height: 1.6em; font-variant-numeric: tabular-nums; }
+    .student-sheet.sheet-grid .sheet-entry { min-width: 0; min-height: 1.5em; padding: 0; overflow-wrap: anywhere; background: transparent; }
+    .student-sheet.sheet-grid .sheet-total { background: #e5ecea; border-inline-end: 1.5px solid #718985; }
+    .student-sheet.sheet-grid :is(.sheet-group, .sheet-total) { print-color-adjust: exact; }
+  `;
+  const sheetPrintStyles = `
+    .student-sheet-masthead { display: grid; grid-template-columns: minmax(0, 1fr) 30mm minmax(0, 1fr);
+      align-items: center; gap: 4pt 9pt; margin: 0 0 4pt; color: #153e40; text-align: center; }
+    .student-sheet-masthead :is(.sheet-administration, .sheet-period) { display: grid; gap: 2pt; min-width: 0; overflow-wrap: anywhere; }
+    .student-sheet-masthead .student-sheet-school { font-weight: 700; }
+    .student-sheet-title { margin: 0 0 4pt; text-align: center; color: #153e40; }
+    .student-sheet-logo { display: block; width: 26mm; height: 20mm; object-fit: contain; margin-inline: auto; }
+    .student-sheet-details { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4pt 24pt;
+      margin: 4pt 0; padding: 3pt 6pt; border-block: 1px solid #b7c9c5; }
+    .student-sheet-details span { overflow-wrap: anywhere; }
+    .student-sheet-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3pt 12pt; margin: 4pt 0 5pt; }
+    .student-sheet-context .student-sheet-count { padding: 1pt 5pt; background: #edf4f1; border: 1px solid #c8d8d2;
+      border-radius: 3px; print-color-adjust: exact; }
+    .student-sheet tbody tr { height: var(--sheet-row-height, auto); }
+    .student-sheet.sheet-grid { font-size: 8.5pt; }
+    .student-sheet.sheet-grid thead .sheet-cell { font-size: 7pt; }
+    .student-sheet-exam :is(.student-sheet, .student-sheet-masthead, .student-sheet-details, .student-sheet-context, .student-sheet-signature) {
+      width: min(100%, 148mm); margin-inline: auto; }
+    .student-sheet[data-period-exam] thead th { background: #dceae7; color: #153e40; font-weight: 700; }
+    .student-sheet[data-period-exam] tbody td { padding-block: 3pt; }
+    .student-sheet[data-period-exam] tbody td:first-child { color: #466564; background: #f1f6f4; }
+    .student-sheet[data-period-exam] tbody tr:nth-child(even) td:not(:first-child) { background: #fafcfb; }
+    .student-sheet[data-period-exam] :is(th, td) { print-color-adjust: exact; }
+    .student-sheet-signature { display: flex; align-items: end; gap: 8pt; margin-block: 11pt 0;
+      min-height: 17pt; break-inside: avoid; }
+    .student-sheet-signature span { width: 40mm; border-bottom: 1px solid #708b85; }
+  `;
+  const landscapeSheetGrid = `
+    @media print {
+      .student-sheet.sheet-grid .sheet-cell { height: 1.3em; }
+      .student-sheet.sheet-grid .sheet-entry { min-height: 1.2em; }
+      .student-sheet.sheet-grid tbody :is(th, td) { padding-block: 0; }
+    }
+  `;
+  const portraitSheetPage = `
+    @media screen { body { width: 194mm; max-width: calc(100% - 32px); padding: 0; } }
+  `;
 
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
@@ -59,8 +119,11 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     .school-service table { min-width: 520px; }
     .school-service :is(td, th):not(:first-child) { text-align: center; }
     .school-service [contenteditable] { min-width: 72px; background: #fff; }
+    .school-service .sheet-grid { min-width: var(--sheet-screen-width); }
+    .school-service [data-sheet-details] { flex-basis: 100%; }
     .school-service .metric { color: #154e45; background: #e7f4ee; border: 1px solid #cde3d8; }
     ${dashboardStyles}
+    ${studentSheetStyles}
     #school-service-school-daily { width: min(1120px, calc(100vw - 28px)); background: #f2f7f5; }
     #school-service-school-daily [data-status]:empty { display: none; }
     #school-service-school-daily [data-status] { margin: 0; padding: 7px 10px; border-inline-start: 3px solid #6b9f93; background: #e8f3ef; color: #305951; border-radius: 5px; }
@@ -374,15 +437,22 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     target.hidden = false;
   }
 
-  function addRow(table, values, heading, editable = false) {
+  function addRow(table, values, heading, fields) {
     const row = table.insertRow();
     values.forEach((value, index) => {
       const cell = document.createElement(heading ? 'th' : 'td');
       if (heading) cell.scope = 'col';
-      if (editable && index > 1) cell.contentEditable = 'plaintext-only';
-      cell.textContent = value;
+      if (!heading && fields?.[index]) {
+        const entry = document.createElement('span');
+        entry.className = 'sheet-entry';
+        entry.contentEditable = 'plaintext-only';
+        entry.setAttribute('aria-label', fields[index]);
+        entry.textContent = value;
+        cell.append(entry);
+      } else cell.textContent = value;
       row.append(cell);
     });
+    return row;
   }
 
   const dialogs = new Map();
@@ -405,7 +475,23 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
         ${isSheet ? `<div class="toolbar" data-sheet-options hidden>
           <label>الفصل <select data-class></select></label>
           <label>نوع الكشف <select data-template>${Object.keys(templates).map(label => `<option>${label}</option>`).join('')}</select></label>
+          <label>شكل الخانات <select data-sheet-layout><option value="plain">عادي</option><option value="squares">مربعات</option></select></label>
+          <label>اتجاه الطباعة <select data-sheet-orientation><option value="landscape">عرضي</option><option value="portrait">طولي</option></select></label>
           <label data-custom-label hidden>عناوين الأعمدة <input data-custom maxlength="220" placeholder="افصل بين العناوين بفاصلة"></label>
+          <div class="toolbar" data-sheet-details>
+            <label>الإدارة التعليمية <input data-sheet-administration maxlength="150"></label>
+            <label>مكتب التعليم <input data-sheet-office maxlength="150"></label>
+            <label>اسم المدرسة <input data-sheet-school maxlength="150"></label>
+            <label>الفصل الدراسي <input data-sheet-term maxlength="80"></label>
+            <label>العام الدراسي <input data-sheet-year maxlength="40"></label>
+            <label>المادة <input data-sheet-subject maxlength="120"></label>
+            <label>اسم المعلّم <input data-sheet-teacher maxlength="120"></label>
+            <label><input type="checkbox" data-sheet-logo> إظهار شعار وزارة التعليم</label>
+          </div>
+          <div class="toolbar" data-exam-options hidden>
+            <label>مسمّى الاختبار <input data-exam-title maxlength="140" placeholder="كشف رصد درجة اختبار الفترة"></label>
+            <label><input type="checkbox" data-exam-signature> إظهار خانة توقيع المعلّم</label>
+          </div>
         </div>` : ''}
         <p data-status role="status"></p><progress data-progress aria-label="جاري جلب البيانات" hidden></progress>
         <div class="${isDashboard ? 'dashboard-summary' : 'counts'}" data-metrics hidden></div>
@@ -423,8 +509,78 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     let operation;
     let data;
     let roster;
+    let sheetScope;
     let reportDate = school.localDate();
-    function draw(columns, rows, editable = false) {
+    const sheetLayouts = new Map([[trackingTemplate, 'squares']]);
+    const sheetOrientations = new Map([[periodExamTemplate, 'portrait']]);
+    const sheetDrafts = new Map();
+    let activeSheet;
+
+    function saveSheetEntries() {
+      const table = result.querySelector('.student-sheet');
+      if (!activeSheet || !table) return;
+      const entries = sheetDrafts.get(activeSheet) ?? new Map();
+      for (const entry of table.querySelectorAll('[data-sheet-entry]')) {
+        if (entry.textContent) entries.set(entry.dataset.sheetEntry, entry.textContent);
+        else entries.delete(entry.dataset.sheetEntry);
+      }
+      if (entries.size) sheetDrafts.set(activeSheet, entries);
+      else sheetDrafts.delete(activeSheet);
+    }
+
+    function drawSheetTable(table, columns, rows, options) {
+      const { layout, periodExam, tracking } = options;
+      const grouped = layout === 'squares' && !periodExam && columns.length > 1;
+      const headers = ['م', ...columns];
+      const labels = columns.slice(1);
+      const drafts = sheetDrafts.get(activeSheet);
+      table.className = grouped ? 'student-sheet sheet-grid' : 'student-sheet';
+      table.dataset.layout = layout;
+      table.toggleAttribute('data-period-exam', periodExam);
+      const head = table.createTHead();
+      let fields = labels.map((name, index) => ({ name, index, slot: 1 }));
+      if (grouped) {
+        const bands = ['#e6efdc', '#dfeaf4', '#f8ebd6', '#e8e2f2'];
+        const groups = addRow(head, headers, true);
+        const slots = head.insertRow();
+        groups.cells[0].className = 'sheet-number';
+        groups.cells[1].className = 'sheet-student';
+        groups.cells[0].rowSpan = groups.cells[1].rowSpan = 2;
+        fields = labels.flatMap((name, index) => {
+          const size = tracking && name !== 'المشاريع' ? 10 : 5;
+          const group = groups.cells[index + 2];
+          group.colSpan = size + 1;
+          group.scope = 'colgroup';
+          group.className = 'sheet-group';
+          group.style.setProperty('--sheet-band', bands[index % bands.length]);
+          return [...Array.from({ length: size }, (_, i) => ({ name, index, slot: i + 1 })), { name, index, slot: 'T' }];
+        });
+        table.style.setProperty('--sheet-screen-width', `${220 + fields.length * 24}px`);
+        for (const { name, slot } of fields) {
+          const th = document.createElement('th');
+          th.scope = 'col';
+          th.textContent = slot;
+          th.title = slot === 'T' ? `مجموع ${name}` : `${name} ${slot}`;
+          th.className = slot === 'T' ? 'sheet-cell sheet-total' : 'sheet-cell';
+          slots.append(th);
+        }
+      } else addRow(head, headers, true);
+      const body = table.createTBody();
+      const fixed = 2;
+      rows.forEach(([name], index) => {
+        const keys = fields.map(field => JSON.stringify([index, field.index, field.slot]));
+        const captions = fields.map(field => field.slot === 'T' ? `مجموع ${field.name}` : field.name + (grouped ? ' ' + field.slot : ''));
+        const row = addRow(body, [index + 1, name, ...keys.map(key => drafts?.get(key) ?? '')],
+          false, [...Array(fixed).fill(''), ...captions]);
+        if (grouped) row.cells[1].className = 'sheet-student';
+        fields.forEach((field, position) => {
+          const cell = row.cells[fixed + position];
+          cell.firstElementChild.dataset.sheetEntry = keys[position];
+          if (grouped) cell.className = field.slot === 'T' ? 'sheet-cell sheet-total' : 'sheet-cell';
+        });
+      });
+    }
+    function draw(columns, rows, sheetOptions) {
       metrics.replaceChildren();
       for (const [name, value] of data.metrics ?? []) {
         const badge = document.createElement('span');
@@ -434,29 +590,46 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
       }
       metrics.hidden = !metrics.childElementCount;
       const table = document.createElement('table');
-      addRow(table.createTHead(), ['م', ...columns], true);
-      const body = table.createTBody();
-      rows.forEach((row, index) => addRow(body, [index + 1, ...row], false, editable));
+      if (sheetOptions) drawSheetTable(table, columns, rows, sheetOptions);
+      else {
+        addRow(table.createTHead(), ['م', ...columns], true);
+        const body = table.createTBody();
+        rows.forEach((row, index) => addRow(body, [index + 1, ...row], false));
+      }
       result.replaceChildren(table);
       result.hidden = !rows.length;
       print.disabled = !rows.length && key !== 'school-daily';
     }
     function drawSheet() {
       if (!roster) return;
+      saveSheetEntries();
       const selected = get('class').value;
       const type = get('template').value;
+      const layout = sheetLayouts.get(type) ?? 'plain';
+      const periodExam = type === periodExamTemplate;
+      get('sheet-layout').value = layout;
+      get('sheet-orientation').value = sheetOrientations.get(type) ?? 'landscape';
       get('custom-label').hidden = type !== 'مخصص';
+      get('exam-options').hidden = !periodExam;
       const columns = type === 'مخصص' ? get('custom').value.split(/[,،]/).map(value => value.trim()).filter(Boolean).slice(0, 8) : templates[type];
+      activeSheet = JSON.stringify([selected, type, columns]);
       const students = roster.records.filter(record => record.classroom === selected)
         .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-      data = { note: [selected, type, roster.incomplete ? 'تغطية القائمة جزئية.' : ''].filter(Boolean).join(' · '),
+      const title = type === 'الدرجات' ? 'كشف الدرجات' : type === 'مخصص' ? 'كشف متابعة مخصص' : type;
+      data = { title, periodExam, classroom: selected, partial: roster.incomplete, studentCount: students.length,
+        note: [selected, type, roster.incomplete ? 'تغطية القائمة جزئية.' : ''].filter(Boolean).join(' · '),
         metrics: [['الطلاب', students.length]] };
-      draw([...config.columns, ...columns], students.map(({ name }) => [name, ...columns.map(() => '')]), true);
+      draw([periodExam ? 'الاسم' : 'اسم الطالب', ...columns], students.map(({ name }) => [name]), { layout, periodExam, tracking: type === trackingTemplate });
     }
     if (isSheet) {
       get('class').addEventListener('change', drawSheet);
       get('template').addEventListener('change', drawSheet);
       get('custom').addEventListener('change', drawSheet);
+      get('sheet-layout').addEventListener('change', event => {
+        sheetLayouts.set(get('template').value, event.target.value);
+        drawSheet();
+      });
+      get('sheet-orientation').addEventListener('change', event => sheetOrientations.set(get('template').value, event.target.value));
     }
     load.addEventListener('click', async () => {
       if (operation || (date && !date.reportValidity())) return;
@@ -473,10 +646,16 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
       try {
         if (isSheet) {
           progress('قراءة أسماء الطلاب وفصولهم…');
-          roster = await listStudents(signal, school.selectedSchoolId() || undefined);
+          const scope = school.selectedSchoolId() || undefined;
+          roster = await listStudents(signal, scope);
           signal.throwIfAborted();
           const classes = [...new Set(roster.records.map(record => record.classroom).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar'));
           if (!classes.length) throw Error('لم تُقرأ فصول الطلاب من مدرستي.');
+          const schoolField = get('sheet-school');
+          if (sheetScope !== scope || !schoolField.value.trim()) schoolField.value = school.currentSchoolName(scope);
+          sheetScope = scope;
+          sheetDrafts.clear();
+          activeSheet = undefined;
           get('class').replaceChildren(...classes.map(name => new Option(name, name)));
           get('sheet-options').hidden = false;
           drawSheet();
@@ -504,11 +683,123 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     get('close').addEventListener('click', () => dialog.close());
     get('stop').addEventListener('click', () => operation?.abort());
     dialog.addEventListener('close', () => operation?.abort());
+    function prepareSheet(content, orientation, printDate) {
+      const doc = content.ownerDocument;
+      const heading = doc.querySelector('body > h1');
+      heading.classList.add('student-sheet-title');
+
+      const masthead = doc.createElement('header');
+      masthead.className = 'student-sheet-masthead';
+      const administration = doc.createElement('div');
+      administration.className = 'sheet-administration';
+      for (const field of ['sheet-administration', 'sheet-office', 'sheet-school']) {
+        const value = get(field).value.trim();
+        if (!value) continue;
+        const line = doc.createElement('div');
+        if (field === 'sheet-school') line.className = 'student-sheet-school';
+        line.textContent = value;
+        administration.append(line);
+      }
+      const brand = doc.createElement('div');
+      const period = doc.createElement('div');
+      period.className = 'sheet-period';
+      const dateLine = doc.createElement('div');
+      const printedDate = doc.createElement('bdi');
+      printedDate.textContent = printDate;
+      printedDate.dir = 'ltr';
+      dateLine.append('التاريخ ', printedDate);
+      period.append(dateLine);
+      for (const [field, label] of [['sheet-term', 'الفصل الدراسي'], ['sheet-year', 'العام الدراسي']]) {
+        const value = get(field).value.trim();
+        if (!value) continue;
+        const line = doc.createElement('div');
+        line.textContent = label + ' ' + value;
+        period.append(line);
+      }
+      masthead.append(administration, brand, period);
+      heading.before(masthead);
+      const details = doc.createElement('div');
+      details.className = 'student-sheet-details';
+      for (const [field, label] of [['sheet-subject', 'المادة'], ['sheet-teacher', 'المعلّم']]) {
+        const value = get(field).value.trim();
+        if (!value) continue;
+        const line = doc.createElement('span');
+        line.textContent = label + ' · ' + value;
+        details.append(line);
+      }
+      if (details.childElementCount) heading.after(details);
+      const context = doc.createElement('p');
+      context.className = 'student-sheet-context';
+      const classroom = doc.createElement('strong');
+      classroom.textContent = 'الفصل ' + data.classroom;
+      const count = doc.createElement('span');
+      count.className = 'student-sheet-count';
+      count.textContent = `عدد الطلاب ${data.studentCount}`;
+      context.append(classroom, count);
+      if (data.partial) {
+        const coverage = doc.createElement('span');
+        coverage.textContent = 'تغطية القائمة جزئية';
+        context.append(coverage);
+      }
+      content.before(context);
+
+      let logo;
+      if (get('sheet-logo').checked) {
+        logo = doc.createElement('img');
+        logo.className = 'student-sheet-logo';
+        logo.alt = 'شعار وزارة التعليم';
+        logo.src = chrome.runtime.getURL('icons/ministry-of-education.png');
+        brand.append(logo);
+      }
+      let last = content;
+      if (data.periodExam) {
+        doc.body.classList.add('student-sheet-exam');
+        if (get('exam-signature').checked) {
+          const signature = doc.createElement('p');
+          signature.className = 'student-sheet-signature';
+          signature.append('توقيع المعلّم', doc.createElement('span'));
+          content.after(signature);
+          last = signature;
+        }
+      }
+
+      if (orientation === 'portrait') {
+        const usableHeight = 277 * 96 / 25.4;
+        function fitRows() {
+          content.style.removeProperty('--sheet-row-height');
+          const top = masthead.getBoundingClientRect().top;
+          if (last.getBoundingClientRect().bottom - top >= usableHeight) return;
+          // Increase row height only while the report still fits the portrait page.
+          let low = 0;
+          let high = 40;
+          for (let i = 0; i < 10; i++) {
+            const height = (low + high) / 2;
+            content.style.setProperty('--sheet-row-height', `${height}px`);
+            if (last.getBoundingClientRect().bottom - top <= usableHeight) low = height;
+            else high = height;
+          }
+          content.style.setProperty('--sheet-row-height', `${low}px`);
+        }
+        fitRows();
+        doc.defaultView.addEventListener('beforeprint', fitRows);
+      }
+      if (logo) return logo.decode().catch(() => {
+        logo.remove();
+        status.textContent = 'تعذّر عرض شعار وزارة التعليم في معاينة الطباعة.';
+      });
+    }
     print.addEventListener('click', () => {
       if (print.disabled) return;
       const content = isDashboard ? metrics : result.querySelector('table');
-      const counts = isDashboard ? document.createElement('div') : metrics;
-      if (!globalThis.TaqareeriPrint(content, counts, reportDate, data.note, config.title, isDashboard ? dashboardPrintStyles : '')) {
+      const counts = isDashboard || isSheet ? document.createElement('div') : metrics;
+      const orientation = isSheet && get('sheet-orientation').value === 'portrait' ? 'portrait' : 'landscape';
+      const title = data.periodExam && get('exam-title').value.trim() || data.title || config.title;
+      const printDate = isSheet ? school.localDate() : reportDate;
+      const styles = isDashboard ? dashboardPrintStyles : isSheet
+        ? studentSheetStyles + sheetPrintStyles + `@page { size: A4 ${orientation}; margin: 8mm; }`
+          + (orientation === 'landscape' ? landscapeSheetGrid : portraitSheetPage) : '';
+      if (!globalThis.TaqareeriPrint(content, counts, printDate, isSheet ? '' : data.note, title, styles,
+        isSheet ? table => prepareSheet(table, orientation, printDate) : undefined)) {
         status.textContent = 'اسمح بفتح نافذة الطباعة في Chrome.';
       }
     });
