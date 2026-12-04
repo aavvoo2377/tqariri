@@ -410,6 +410,12 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
           row.days = holidays.map(holiday => holiday ? { holiday, periods: [] } : readDays.next().value);
         }
       }
+      if (!plan) for (const row of rows) for (const day of row.days) {
+        if (day.error || day.holiday) continue;
+        const periods = day.periods.map((lesson, index) => school.breakPeriod(day, index) ? null : lesson);
+        if (day.periods.some(Boolean) && !periods.some(Boolean)) day.empty = true;
+        day.periods = periods;
+      }
 
       const readComponents = () => {
         setStage(2, 70);

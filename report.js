@@ -250,7 +250,7 @@
 
   function rowNote(row) {
     if (row.scheduleMissing) return noSchedule;
-    return row.error || (row.periods.some(Boolean) ? '' : noSchedule);
+    return row.error || (row.periods.some((lesson, index) => lesson && !school.breakPeriod(row, index)) ? '' : noSchedule);
   }
 
   function drawRow(node, row, size) {
@@ -272,6 +272,10 @@
     for (let index = 0; index < size; index += 1) {
       const cell = node.insertCell();
       const lesson = row.periods[index];
+      if (school.breakPeriod(row, index)) {
+        cell.textContent = 'فسحة';
+        continue;
+      }
       if (!lesson) {
         cell.textContent = '—';
         continue;
@@ -306,8 +310,8 @@
       if (row.error) continue;
       let hasPrepared = false;
       let hasUnprepared = false;
-      for (const lesson of row.periods) {
-        if (!lesson) continue;
+      for (const [index, lesson] of row.periods.entries()) {
+        if (!lesson || school.breakPeriod(row, index)) continue;
         if (lesson.state === 'unprepared') {
           hasUnprepared = true;
         } else {
@@ -334,7 +338,7 @@
 
   function updateRow(report, row, index) {
     report.rows[index] = row;
-    if (row.periods[7] && report.size < 8) {
+    if ((row.periodCount >= 8 || row.periods[7]) && report.size < 8) {
       report.size = 8;
       showHeader(report.size);
       [...body.rows].forEach((node, rowIndex) => drawRow(node, report.rows[rowIndex]
@@ -448,7 +452,7 @@
       }, total => {
         retryTotal = total;
         status.textContent = `جاري إعادة المحاولة لـ ${total} جدولًا…`;
-      });
+      }, { verifyPeriodCount: true });
       report.elapsedMs = performance.now() - start;
       current = report;
       summarizeDaily(report);
@@ -511,6 +515,7 @@
       ['التاريخ', 'م', 'المعلّم', ...school.ordinals.slice(0, size), 'حالة القراءة', 'حالة قائمة المعلمين'],
       ...rows.map((row, rowIndex) => [date, rowIndex + 1, row.name, ...Array.from({ length: size }, (_, index) => {
         const lesson = row.periods[index];
+        if (school.breakPeriod(row, index)) return 'فسحة';
         const state = lesson?.state === 'sync' || lesson?.state === 'async' ? 'prepared' : lesson?.state;
         return state ? [captions[state], lesson.classroom].filter(Boolean).join(' - ') : '';
       }), rowNote(row) || 'تمت القراءة', incomplete ? 'قد تكون ناقصة' : '']),
@@ -542,7 +547,7 @@
     let teacherCount = 0;
     let lessonCount = 0;
     for (const row of rows) {
-      const periods = row.periods.map(lesson => lesson?.state === 'unprepared' ? lesson : null);
+      const periods = row.periods.map((lesson, index) => lesson?.state === 'unprepared' && !school.breakPeriod(row, index) ? lesson : null);
       const unprepared = periods.filter(Boolean).length;
       if (!unprepared) continue;
       drawRow(filteredBody.insertRow(), { ...row, periods }, current.size);
