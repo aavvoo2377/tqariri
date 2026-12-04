@@ -257,7 +257,15 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
 
   const titles = { cumulative: 'مؤشرات المعلمين التراكمية', performance: 'تقرير أداء المعلمين' };
   const groups = [['التحضير والمشاركة', metrics.slice(0, 10)], ['الواجبات والتصحيح', metrics.slice(10, 17)], ['الاختبارات والأنشطة', metrics.slice(17)]];
-  const printStyles = `
+  const groupPrintStyles = `
+    .admin-teacher-group-table :is(th, td) { vertical-align:middle; }
+    .admin-teacher-group-table :is(td, thead th:not(:first-child)) { text-align:center; }
+    .admin-teacher-group-table tbody:nth-of-type(odd) :is(th, td) { background:#eaf4f0; print-color-adjust:exact; }
+    .admin-teacher-group-table tbody:nth-of-type(even) :is(th, td) { background:#f5f7fb; print-color-adjust:exact; }
+    .admin-teacher-group-table tbody + tbody tr:first-child > * { border-top:1pt solid #aac5be; }
+    @media print { .admin-teacher-group-table thead th { white-space:normal; } }
+  `;
+  const printStyles = groupPrintStyles + `
     .insights-masthead { display:grid; grid-template-columns:minmax(0,1fr) 28mm minmax(0,1fr); align-items:center;
       gap:5mm; margin:0 0 3mm; padding:0 3mm 3mm; border-bottom:1pt solid #12665d; color:#133d40;
       font-size:9pt; text-align:center; overflow-wrap:anywhere; break-inside:avoid; }
@@ -265,25 +273,15 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
     .insights-masthead img { display:block; width:auto; max-width:24mm; max-height:15mm; margin:auto; }
     .insights-masthead ~ h1 { text-align:center; margin-bottom:2mm; }
     .insights-masthead ~ p { text-align:center; }
-    .insights-print-table :is(th, td) { vertical-align:middle; }
-    .insights-print-table :is(th, td):nth-child(n+2) { text-align:center; }
-    .insights-print-table th:first-child { width:15%; }
-    .insights-print-table th:nth-child(2) { width:15%; }
-    .insights-print-table th:last-child { width:10%; }
-    .insights-print-table tbody td:first-child { font-weight:600; }
-    @media print { .insights-print-table thead th { white-space:normal; } }
+    .insights-print-table thead th:first-child { width:15%; }
+    .insights-print-table thead th:nth-child(2) { width:15%; }
+    .insights-print-table thead th:last-child { width:10%; }
   `;
-  const performancePrintStyles = `
+  const performancePrintStyles = groupPrintStyles + `
     .admin-performance-table { table-layout:auto; }
-    .admin-performance-table :is(th, td) { vertical-align:middle; }
-    .admin-performance-table :is(td, thead th:not(:first-child)) { text-align:center; }
     .admin-performance-table thead th:first-child { width:18%; }
     .admin-performance-table thead th:nth-child(2) { width:25%; }
     .admin-performance-table thead th:nth-child(3) { width:21%; }
-    .admin-performance-table tbody:nth-of-type(odd) :is(th, td) { background:#eaf4f0; print-color-adjust:exact; }
-    .admin-performance-table tbody:nth-of-type(even) :is(th, td) { background:#f5f7fb; print-color-adjust:exact; }
-    .admin-performance-table tbody + tbody tr:first-child > * { border-top:1pt solid #aac5be; }
-    @media print { .admin-performance-table thead th { white-space:normal; } }
     .admin-performance-table .performance-single-line { white-space:nowrap; overflow-wrap:normal; }
   `;
   const dialogs = new Map();
@@ -340,14 +338,13 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
 
     function reportTable() {
       const table = ui.table(columns, visible);
-      if (!isPerformance) {
-        table.classList.add('admin-insights-table');
-        return table;
+      table.classList.add('admin-teacher-group-table');
+      if (isPerformance) {
+        table.classList.add('admin-performance-table');
+        const headings = table.tHead.rows[0].cells;
+        headings[1].classList.add('performance-single-line');
+        headings[2].classList.add('performance-single-line');
       }
-      table.classList.add('admin-performance-table');
-      const headings = table.tHead.rows[0].cells;
-      headings[1].classList.add('performance-single-line');
-      headings[2].classList.add('performance-single-line');
       const source = table.tBodies[0];
       for (const group of teacherGroups) {
         const body = table.createTBody();
@@ -355,15 +352,17 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
         for (let index = 0; index < count; index++) {
           const row = source.rows[0];
           const name = row.cells[0];
-          row.cells[1].classList.add('performance-single-line');
-          const prep = row.cells[2];
+          const prep = isPerformance ? row.cells[2] : null;
+          if (isPerformance) row.cells[1].classList.add('performance-single-line');
           if (index === 0) {
             name.replaceWith(ui.element('th', name.textContent, { scope: 'rowgroup', rowspan: count }));
-            prep.classList.add('performance-single-line');
-            prep.rowSpan = count;
+            if (prep) {
+              prep.classList.add('performance-single-line');
+              prep.rowSpan = count;
+            }
           } else {
             name.remove();
-            prep.remove();
+            prep?.remove();
           }
           body.append(row);
         }
@@ -418,23 +417,18 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
       if (!data) return;
       const query = key(search.value);
       const matches = row => key(row.slice(0, 2).join(' ')).includes(query);
-      if (isPerformance) {
-        columns = ['المعلم', 'المقرر', 'التحضير الأسبوعي للمعلم', ...performanceFields, 'حالة الإحصاءات التراكمية'];
-        teacherGroups = data.records.map(row => {
-          const prep = preparation(data.prep.byId.get(row.id.toLowerCase()));
-          const courses = row.courses?.length ? row.courses : [null];
-          return courses.map(course => [row.name, course ? courseName(course.name) : '—', prep,
-            ...performanceFields.map(label => course?.data[label] ?? null),
-            row.error ? 'تعذّرت القراءة' : course ? 'مقروءة' : 'بلا مقررات']).filter(matches);
-        }).filter(group => group.length);
-        visible = teacherGroups.flat();
-      } else {
-        const selected = groups[Number(metric.value)][1].map(([title]) => title);
-        columns = ['المعلم', 'المقرر', ...selected, 'القراءة'];
-        visible = data.records.flatMap(row => row.courses?.length
-          ? row.courses.map(course => [row.name, courseName(course.name), ...selected.map(label => course.data[label]), 'مقروء'])
-          : [[row.name, '—', ...selected.map(() => null), row.error ? 'تعذّرت القراءة' : 'بلا مقررات']]).filter(matches);
-      }
+      const selected = isPerformance ? performanceFields : groups[Number(metric.value)][1].map(([title]) => title);
+      columns = isPerformance
+        ? ['المعلم', 'المقرر', 'التحضير الأسبوعي للمعلم', ...selected, 'حالة الإحصاءات التراكمية']
+        : ['المعلم', 'المقرر', ...selected, 'القراءة'];
+      teacherGroups = data.records.map(row => {
+        const prep = isPerformance ? [preparation(data.prep.byId.get(row.id.toLowerCase()))] : [];
+        const courses = row.courses?.length ? row.courses : [null];
+        return courses.map(course => [row.name, course ? courseName(course.name) : '—', ...prep,
+          ...selected.map(label => course?.data[label] ?? null),
+          row.error ? 'تعذّرت القراءة' : course ? (isPerformance ? 'مقروءة' : 'مقروء') : 'بلا مقررات']).filter(matches);
+      }).filter(group => group.length);
+      visible = teacherGroups.flat();
       panel.results.replaceChildren(visible.length ? reportTable() : ui.element('p', 'لا توجد نتائج مطابقة.'));
     }
     search.addEventListener('input', render);
