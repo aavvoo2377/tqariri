@@ -1,1 +1,1 @@
-importScripts('weekly-calendar.js', 'updates.js');
+importScripts('weekly-calendar.js', 'updates.js', 'noor-placement-bridge.js');

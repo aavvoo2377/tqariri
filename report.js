@@ -83,6 +83,27 @@
       .service-group[data-tone="admin"] .service-card-icon { background: #f6efe3; }
       .service-card-text { display: block; font-weight: 700; }
       .service-list small, .week-grid small { display: block; margin-top: 3px; color: #486765; font-weight: 400; }
+      :is(#services,#schedule-menu) {background:#f5f8f7;scrollbar-width:thin;border-radius:17px}
+      :is(#services,#schedule-menu)>header {background:radial-gradient(ellipse at 8% 130%,#31706b,transparent 54%),linear-gradient(112deg,#143e46,#113b3b)}
+      .service-nav {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#e7eeec;padding:5px;gap:4px;border-radius:14px}
+      .service-nav button {display:flex;align-items:center;justify-content:center;gap:6px;border:0;background:transparent;font-weight:650}
+      .service-nav button[aria-pressed=true] {color:var(--ink);background:white;box-shadow:0 2px 7px #10392b19}
+      .group-art {width:38px;height:29px;color:var(--ink);flex:none}
+      .service-group {border:1px solid #d6e3df;border-radius:16px;overflow:hidden;background:white;box-shadow:0 3px 12px #204e4110}
+      .service-group h2 {display:flex;align-items:center;gap:10px;margin:0;padding:10px 16px;background:linear-gradient(105deg,white,var(--wash));color:var(--ink)}
+      .service-group h2 svg {width:54px;height:40px}
+      .service-group .service-grid {padding:14px}
+      .service-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+      .service-list .service-card .service-card-icon {background:var(--wash,#e6f3ed);color:var(--ink,#155b51)}
+      .service-list .service-card:is(:hover,:focus-visible) {background:var(--wash,#e6f3ed);border-color:var(--ink,#155b51)}
+      @media(max-width:660px){.service-nav{grid-template-columns:1fr 1fr}.service-nav button{justify-content:flex-start}.service-grid{grid-template-columns:1fr}}
+      @media(prefers-reduced-motion:no-preference){
+        :is(#services,#schedule-menu){opacity:0;transform:translateY(8px);transition:opacity .16s,transform .16s,display .16s allow-discrete,overlay .16s allow-discrete}
+        :is(#services,#schedule-menu)[open]{opacity:1;transform:none}
+        @starting-style{:is(#services,#schedule-menu)[open]{opacity:0;transform:translateY(8px)}}
+        .service-group:not([hidden]){animation:service-reveal .18s ease-out}
+        @keyframes service-reveal{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+      }
       #update-indicator { width: 8px; height: 8px; border-radius: 50%; background: #ffce6a; }
       #release-update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px; }
       #release-download { color: #0b5147; font-weight: 650; }
@@ -198,6 +219,42 @@
   const get = id => shadow.getElementById(id);
   const dialog = get('daily');
   const services = get('services');
+  const sections = [...services.querySelectorAll('.service-group')];
+  const themes = [
+    ['#24738a', '#e5f4f7', 'M7 31h33M10 31V15l13-9 13 9v16M16 20h3m6 0h4m-9 11v-6h5v6'],
+    ['#176b5d', '#e3f3ed', 'M5 10q11-3 18 4 8-7 19-4v21q-11-3-19 3-8-6-18-3zM23 14v20'],
+    ['#5a5599', '#eeecfb', 'M22 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M6 31q0-12 11-12t11 12zM29 10a5 5 0 1 1 0 9m2 3q9 0 10 9h-8'],
+    ['#9a5923', '#faf0e4', 'M7 8h33v19H23m-10-7 6-5 5 3 8-8M8 34l8-8m13 3 5 5'],
+  ];
+  const navigation = document.createElement('nav');
+  navigation.className = 'service-nav';
+  navigation.setAttribute('aria-label', 'أقسام خدمات مدرستي');
+  sections[0].before(navigation);
+  sections.forEach((section, index) => {
+    const [ink, wash, path] = themes[index];
+    const heading = section.querySelector('h2');
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.textContent = heading.textContent;
+    const art = `<svg class="group-art" viewBox="0 0 46 40" aria-hidden="true" fill="none"><circle cx="23" cy="20" r="17" fill="currentColor" opacity=".09"/><path d="${path}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    for (const node of [section, tab]) {
+      node.style.setProperty('--ink', ink);
+      node.style.setProperty('--wash', wash);
+    }
+    heading.insertAdjacentHTML('afterbegin', art);
+    tab.insertAdjacentHTML('afterbegin', art);
+    section.id = 'service-group-' + index;
+    tab.setAttribute('aria-controls', section.id);
+    tab.setAttribute('aria-pressed', String(index === 0));
+    section.hidden = index !== 0;
+    tab.addEventListener('click', () => {
+      sections.forEach((item, i) => {
+        item.hidden = i !== index;
+        navigation.children[i].setAttribute('aria-pressed', String(i === index));
+      });
+    });
+    navigation.append(tab);
+  });
   const header = shadow.querySelector('thead tr');
   const body = shadow.querySelector('tbody');
   const status = get('status');
@@ -700,9 +757,16 @@
     openStudentLogin ??= globalThis.TaqareeriStudentLogin(shadow, school, openDataCheck.listLoginStudents);
     showService(openStudentLogin);
   });
-  get('service-student-placement').addEventListener('click', () => {
-    openPlacement ??= globalThis.TaqareeriStudentPlacement(shadow, openDataCheck.listPlacementClasses);
-    showService(openPlacement);
+  function openPlacementPanel(direct = false) {
+    openPlacement ??= globalThis.TaqareeriStudentPlacement(shadow, openDataCheck.listPlacementClasses, school.selectedSchoolId);
+    showService(() => { void openPlacement(direct); });
+  }
+  get('service-student-placement').addEventListener('click', () => openPlacementPanel());
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (message?.type !== 'taqareeri:noor:show-placement' || sender.id !== chrome.runtime.id || sender.tab) return;
+    if (!school.selectedSchoolId()) { respond({ ok: false }); return; }
+    openPlacementPanel(true);
+    respond({ ok: true });
   });
   get('load').addEventListener('click', () => load({ refreshRoster: true }));
   get('retry-missing').addEventListener('click', retryMissing);

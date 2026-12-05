@@ -27,6 +27,10 @@
 
 <img src="docs/images/taqareeri-services.png" alt="واجهة خدمات تقاريري بالبطاقات في منصة مدرستي" width="900">
 
+## خدمات نور
+
+تفتح الإضافة لوحة نور عند الدخول إلى نظام نور. تشمل اللوحة كشوف الطلاب والفصول، وملف الإرشاد، والربط مع مدرستي، وتقارير قابلة للفلترة والطباعة والتنزيل بصيغة Excel.
+
 ## التثبيت في Chrome
 
 1. [نزّل ملف الإضافة](https://github.com/aavvoo2377/tqariri/releases/latest/download/taqareeri-chrome.zip) وفك الضغط.

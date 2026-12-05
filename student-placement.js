@@ -1,4 +1,4 @@
-globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
+globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
   const dialog = document.createElement('dialog');
   dialog.dir = 'rtl';
   dialog.setAttribute('aria-labelledby', 'placement-title');
@@ -7,19 +7,23 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
     <div class="body placement-body">
       <div class="toolbar">
         <label for="placement-file">ملف الطلاب من نور</label>
-        <input id="placement-file" type="file" accept=".xlsx">
+        <input id="placement-file" type="file" accept=".xls,.xlsx">
+        <select id="placement-term" aria-label="الفصل الدراسي في نور" hidden></select>
+        <button id="placement-pull" type="button">جلب ملف الإرشاد من نور</button>
+        <button id="placement-reconnect" type="button" hidden>إعادة تحميل صفحة مدرستي</button>
         <button id="placement-refresh" type="button">تحديث فصول مدرستي</button>
       </div>
       <p id="placement-status" role="status"></p>
       <div id="placement-counts" class="counts"></div>
       <div class="placement-layout">
-        <section><h2>فصول ملف نور</h2><div id="placement-groups" class="placement-groups"></div></section>
+        <section><h2>فصول نور</h2><div id="placement-groups" class="placement-groups"></div></section>
         <section><h2>ربط فصول مدرستي</h2><div class="placement-table-wrap"><table class="placement-table">
           <thead><tr><th>فصل مدرستي</th><th>الفصل المرتبط من نور</th><th>النتيجة</th></tr></thead>
           <tbody id="placement-classes"></tbody>
         </table></div></section>
       </div>
-      <p>اختر فصلًا من ملف نور، ثم اضغط الفصل المقابل في مدرستي. اضغط الفصل المرتبط مرة أخرى لفك الربط.</p>
+      <p>اختر فصلًا من نور، ثم اضغط الفصل المقابل في مدرستي. اضغط الفصل المرتبط مرة أخرى لفك الربط.</p>
+      <p id="placement-link" class="placement-link" role="status" hidden></p>
       <details id="placement-review" hidden><summary>طلاب للمراجعة</summary><ul></ul></details>
       <div class="toolbar">
         <button id="placement-start" class="primary" type="button" disabled>بدء توزيع الطلاب على الفصول</button>
@@ -51,6 +55,10 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
     #placement-review { margin-block: 8px; }
     #placement-review ul { max-height: 200px; overflow: auto; }
     #placement-progress { width: 100%; accent-color: #136b60; margin-top: 10px; }
+    .placement-link:not([hidden]) { display:flex; align-items:center; gap:8px; }
+    .placement-link::before { content:''; width:10px; height:10px; border-radius:50%; background:#a8b5b4; }
+    .placement-link.linked { color:#12613a; }
+    .placement-link.linked::before { background:#239653; box-shadow:0 0 0 3px #daf2e2; }
     .placement-confirmation { margin-top: 10px; padding: 12px; border: 1px solid #a6cec2; border-radius: 10px; background: #eaf5f1; }
     .placement-confirmation h2 { font-size: 15px; margin: 0; }
     @media (max-width: 745px) { .placement-layout { grid-template-columns: 1fr; } }
@@ -62,6 +70,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
   const mappings = new Map();
   const outcomes = new Map();
   let classes = [];
+  let classesSchool = '';
   let allStudents = 0;
   let uniqueNames = new Set();
   let invalidRows = [];
@@ -74,6 +83,23 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
   let finished = 0;
   let pending = null;
   let assignmentCheck = null;
+  let reading = false;
+  let fromNoor = false;
+  let sourceSchool = '';
+  let publishedLink = '';
+
+  function updateLink() {
+    const count = fromNoor && sourceSchool === currentSchool() && !incomplete ? groups.size : 0;
+    const linked = count ? mappings.size : 0;
+    const node = get('link');
+    node.hidden = !fromNoor;
+    node.classList.toggle('linked', count > 0 && linked === count);
+    node.textContent = count > 0 && linked === count ? 'تم ربط فصول نور بمدرستي' : 'تم ربط ' + linked + ' من ' + count + ' فصلًا';
+    const state = linked + '/' + count;
+    if ((!fromNoor && !publishedLink) || state === publishedLink) return;
+    publishedLink = fromNoor ? state : '';
+    void sendPlacementMessage({ type: 'taqareeri:noor:placement-status', linked, total: count }).catch(() => {});
+  }
 
   function badge(text) {
     const span = document.createElement('span');
@@ -104,11 +130,12 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
   }
 
   function render() {
-    const fixed = running || refreshing || pending !== null;
+    const fixed = running || refreshing || reading || pending !== null;
     get('file').disabled = fixed;
+    get('pull').disabled = fixed;
     get('refresh').disabled = fixed;
     get('close').disabled = running;
-    get('start').disabled = fixed || !mappings.size || incomplete;
+    get('start').disabled = fixed || !mappings.size || incomplete || (fromNoor && sourceSchool !== currentSchool());
     get('stop').hidden = !running;
     get('stop').disabled = stopping;
     get('confirmation').hidden = pending === null;
@@ -142,19 +169,23 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
     const mappedCount = [...mappings.keys()].reduce((sum, id) => sum + groups.get(id).students.length, 0);
     const added = [...outcomes.values()].reduce((sum, outcome) => sum + (outcome.newlyAdded ?? 0), 0);
     get('counts').replaceChildren(
-      badge(`طلاب الملف ${allStudents}`), badge(`الفصول المرتبطة ${mappings.size} من ${groups.size}`),
+      badge((fromNoor ? 'طلاب كشف نور ' : 'طلاب الملف ') + allStudents), badge(`الفصول المرتبطة ${mappings.size} من ${groups.size}`),
       badge(`طلاب الفصول المرتبطة ${mappedCount}`), badge(`طلاب تأكّد تسكينهم الآن ${added}`),
     );
     renderReview();
+    updateLink();
   }
 
   async function refresh() {
+    const scope = currentSchool();
     refreshing = true;
     get('status').textContent = 'جاري قراءة جميع صفحات الفصول في مدرستي…';
     render();
     try {
       const result = await listClasses(AbortSignal.timeout(55000));
+      if (scope !== currentSchool()) throw Error('تغيّرت المدرسة أثناء قراءة الفصول.');
       classes = result.records;
+      classesSchool = scope;
       incomplete = result.incomplete;
       const available = new Set(classes.map(room => room.url.href));
       for (const [group, href] of mappings) if (!available.has(href)) mappings.delete(group);
@@ -170,10 +201,15 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
     }
   }
 
-  get('file').addEventListener('change', async event => {
-    const file = event.target.files[0];
-    if (!file) return;
+  async function readStudents(load, direct) {
+    if (reading || refreshing || running || pending) return;
+    const scope = currentSchool();
+    if (direct && (!scope || classesSchool !== scope)) {
+      get('status').textContent = 'افتح لوحة المدرسة المطلوبة في مدرستي ثم أعد الربط.';
+      return;
+    }
     const generation = ++fileGeneration;
+    reading = true;
     groups.clear();
     mappings.clear();
     outcomes.clear();
@@ -182,13 +218,17 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
     invalidRows = [];
     selected = '';
     get('progress').hidden = true;
-    get('status').textContent = 'جاري قراءة ملف نور…';
+    fromNoor = direct;
+    sourceSchool = scope;
+    get('status').textContent = direct ? 'جاري جلب كشف الطلاب من تبويب نور…' : 'جاري قراءة ملف نور…';
     render();
     try {
-      const students = await globalThis.TaqareeriPlacementWorkbook(file);
+      const students = await load();
       if (generation !== fileGeneration) return;
+      if (direct && scope !== currentSchool()) throw Error('تغيّرت المدرسة في مدرستي أثناء الجلب. أعد الربط من لوحة المدرسة المطلوبة.');
       const seen = new Map();
       const names = new Map();
+      const gradeNames = new Map([['0730', 'أول متوسط'], ['0830', 'ثاني متوسط'], ['0930', 'ثالث متوسط']]);
       for (const student of students) {
         student.id = validId(student.id);
         seen.set(student.id, (seen.get(student.id) ?? 0) + 1);
@@ -201,20 +241,68 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
         if (!/^\d{8,14}$/.test(student.id) || !student.name || !student.grade || !student.section || seen.get(student.id) > 1) {
           const reason = seen.get(student.id) > 1 && student.id ? 'رقم الطالب مكرر'
             : !student.grade || !student.section ? 'الصف أو الفصل فارغ' : 'بيانات الطالب غير مكتملة';
-          invalidRows.push(`صف Excel ${student.row} · ${reason}`);
+          invalidRows.push((direct ? 'سجل نور ' : 'صف Excel ') + student.row + ' · ' + reason);
           continue;
         }
         const key = JSON.stringify([student.grade, student.section]);
-        if (!groups.has(key)) groups.set(key, { key, title: `${student.grade.replaceAll('_', ' ')} – ${student.section}`, students: [] });
+        if (!groups.has(key)) {
+          const grade = gradeNames.get(student.grade.padStart(4, '0')) ?? student.grade.replaceAll('_', ' ');
+          const section = /^\d+$/.test(student.section) ? 'فصل ' + student.section : student.section;
+          groups.set(key, { key, title: `${grade} – ${section}`, students: [] });
+        }
         groups.get(key).students.push(student);
       }
-      get('status').textContent = `قُرئ ملف نور. اختر فصلًا لبدء الربط.`;
+      get('status').textContent = direct ? 'تم جلب كشف نور. اختر لكل فصل مقابله في مدرستي.' : 'قُرئ ملف نور. اختر فصلًا لبدء الربط.';
     } catch (error) {
       if (generation !== fileGeneration) return;
-      get('status').textContent = error.message || 'تعذّرت قراءة الملف.';
+      get('status').textContent = error.message || (direct ? 'تعذّر جلب كشف نور.' : 'تعذّرت قراءة الملف.');
+    } finally {
+      if (generation === fileGeneration) {
+        reading = false;
+        render();
+      }
     }
-    render();
+  }
+
+  async function sendPlacementMessage(message) {
+    try {
+      if (!globalThis.chrome?.runtime?.id) throw Error('Extension context invalidated');
+      return await chrome.runtime.sendMessage(message);
+    } catch (error) {
+      if (!/extension context invalidated/i.test(error.message)) throw error;
+      get('reconnect').hidden = false;
+      throw Error('انقطع اتصال صفحة مدرستي بالإضافة. أعد تحميل الصفحة ثم افتح التسكين واضغط «جلب من نور».');
+    }
+  }
+
+  function pullFromNoor() {
+    if (!globalThis.chrome?.runtime?.id) {
+      get('reconnect').hidden = false;
+      get('status').textContent = 'انقطع اتصال صفحة مدرستي بالإضافة. أعد تحميل الصفحة ثم افتح التسكين واضغط «جلب من نور».';
+      return;
+    }
+    return readStudents(async () => {
+      const term = get('term');
+      const result = await sendPlacementMessage({ type: 'taqareeri:noor:pull-roster', term: term.value });
+      if (!result?.ok) throw Error(result?.error || 'تعذّر جلب كشف نور.');
+      if (result.terms) {
+        term.replaceChildren(new Option('اختر الفصل الدراسي', ''), ...result.terms.map(item => new Option(item.label, item.value)));
+        term.hidden = false;
+        throw Error('اختر الفصل الدراسي ليبدأ جلب ملف الإرشاد من نور.');
+      }
+      term.hidden = true;
+      term.replaceChildren();
+      return result.students;
+    }, true);
+  }
+
+  get('file').addEventListener('change', event => {
+    const file = event.target.files[0];
+    if (file) void readStudents(() => globalThis.TaqareeriPlacementWorkbook(file), false);
   });
+  get('pull').addEventListener('click', () => { void pullFromNoor(); });
+  get('term').addEventListener('change', () => { if (get('term').value) void pullFromNoor(); });
+  get('reconnect').addEventListener('click', () => location.reload());
 
   get('groups').addEventListener('click', event => {
     const key = event.target.closest('button[data-group]')?.dataset.group;
@@ -238,7 +326,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
   });
 
   get('start').addEventListener('click', () => {
-    if (running || pending || !mappings.size || incomplete) return;
+    if (running || reading || refreshing || pending || !mappings.size || incomplete || (fromNoor && sourceSchool !== currentSchool())) return;
     const jobs = classes.flatMap(room => {
       const entry = [...mappings.entries()].find(([, href]) => href === room.url.href);
       return entry ? [{ room, students: groups.get(entry[0]).students }] : [];
@@ -246,7 +334,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
     const total = jobs.reduce((sum, job) => sum + job.students.length, 0);
     if (!jobs.length) return;
     pending = jobs;
-    get('confirm-summary').textContent = `سيُطبّق توزيع ملف نور على ${total} طالبًا في ${jobs.length} فصلًا مرتبطًا، ويشمل نقل الطلاب المسكّنين في فصول مختلفة.`;
+    get('confirm-summary').textContent = `سيُطبّق توزيع ${fromNoor ? 'كشف' : 'ملف'} نور على ${total} طالبًا في ${jobs.length} فصلًا مرتبطًا، ويشمل نقل الطلاب المسكّنين في فصول مختلفة.`;
     render();
     get('back').focus();
     get('confirmation').scrollIntoView({ block: 'nearest' });
@@ -340,6 +428,11 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
 
   get('confirm').addEventListener('click', async () => {
     if (running || !pending) return;
+    if (fromNoor && sourceSchool !== currentSchool()) {
+      clearConfirmation();
+      get('status').textContent = 'تغيّرت المدرسة في مدرستي. أعد الربط من لوحة المدرسة المطلوبة.';
+      return;
+    }
     const jobs = pending;
     pending = null;
     running = true;
@@ -352,7 +445,10 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
     progress.hidden = false;
     try {
       for (const { room, students } of jobs) {
-        if (stopping) break;
+        if (stopping || (fromNoor && sourceSchool !== currentSchool())) {
+          stopping = true;
+          break;
+        }
         const id = room.url.href;
         outcomes.set(id, { kind: 'running', label: 'جاري التسكين والتحقق…' });
         get('status').textContent = `جاري معالجة ${room.name} · ${finished + 1} من ${jobs.length}`;
@@ -390,8 +486,9 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses) => {
   });
   dialog.addEventListener('close', () => { if (pending) clearConfirmation(); });
   get('refresh').addEventListener('click', refresh);
-  return () => {
-    dialog.showModal();
-    if (!classes.length && !refreshing) refresh();
+  return async (direct = false) => {
+    if (!dialog.open) dialog.showModal();
+    if ((!classes.length || classesSchool !== currentSchool()) && !refreshing) await refresh();
+    if (direct && (!fromNoor || !groups.size) && dialog.open) await pullFromNoor();
   };
 };

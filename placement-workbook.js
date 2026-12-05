@@ -1,4 +1,4 @@
-globalThis.TaqareeriPlacementWorkbook = async file => {
+globalThis.TaqareeriWorkbookSheets = async function* (file) {
   const invalid = () => new Error('تعذّرت قراءة ملف Excel. اختر ملف نور بصيغة XLSX.');
   if (!/\.xlsx$/i.test(file.name) || file.size > 20_000_000 || file.size < 22) throw invalid();
   const buffer = await file.arrayBuffer();
@@ -71,28 +71,49 @@ globalThis.TaqareeriPlacementWorkbook = async file => {
     return data;
   }
 
-  const normalize = value => value.normalize('NFKC').replace(/[أإآ]/g, 'ا').replace(/[\u064b-\u065f\u0640]/g, '');
-  const columns = ['رقم الطالب', 'اسم الطالب', 'رقم الصف', 'الفصل'].map(normalize);
   for (const [name, part] of files) {
     if (!name.startsWith('xl/worksheets/')) continue;
     const rows = [...(await xml(part)).getElementsByTagNameNS('*', 'row')];
+    yield { name, rows, values };
+  }
+};
+
+globalThis.TaqareeriPlacementWorkbook = async (file, { contacts = false } = {}) => {
+  if (file.size < 8 || file.size > 20_000_000) throw Error('حجم ملف الإرشاد غير صالح.');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const legacy = [208, 207, 17, 224, 161, 177, 26, 225].every((value, i) => bytes[i] === value);
+  if (!legacy && !(bytes[0] === 80 && bytes[1] === 75)) throw Error('تعذّرت قراءة الملف. اختر ملف إرشاد نور بصيغة XLS أو XLSX.');
+  const workbook = XLSX.read(bytes, { type: 'array', cellFormula: false, cellHTML: false });
+  const normalize = value => value.normalize('NFKC').replace(/[أإآ]/g, 'ا').replace(/[\u064b-\u065f\u0640]/g, '');
+  const columns = ['رقم الطالب', 'اسم الطالب', 'رقم الصف', 'الفصل'].map(normalize);
+  for (const sheetName of workbook.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, raw: false, blankrows: true });
     let header;
     for (const [index, row] of rows.slice(0, 20).entries()) {
-      const cells = [...values(row)];
-      const keys = columns.map(label => cells.find(([, value]) => normalize(value) === label)?.[0]);
-      if (keys.every(Boolean) && new Set(keys).size === keys.length) {
+      const keys = columns.map(label => row.findIndex(value => normalize(String(value ?? '').trim()) === label));
+      if (keys.every(key => key >= 0) && new Set(keys).size === keys.length) {
         header = { keys, index };
+        if (contacts) {
+          const titles = row.map(value => normalize(String(value ?? '').trim()));
+          const explicit = titles.findIndex(title => /(?:جوال|هاتف).*ولي الامر|ولي الامر.*(?:جوال|هاتف)/.test(title));
+          const column = explicit >= 0 ? explicit : titles.findIndex(title => /^(?:رقم )?الجوال$/.test(title));
+          if (column < 0) continue;
+          header.contact = { column, explicit: explicit >= 0 };
+        }
         break;
       }
     }
-    if (!header) continue;
+    if (!header || (contacts && !header.contact)) continue;
     const students = [];
     for (const [offset, row] of rows.slice(header.index + 1).entries()) {
-      const cells = values(row);
-      const [id, name, grade, section] = header.keys.map(key => cells.get(key) ?? '');
-      if (id || name || grade || section) students.push({ id, name, grade, section, row: Number(row.getAttribute('r')) || header.index + offset + 2 });
+      const [id, name, grade, section] = header.keys.map(key => String(row[key] ?? '').trim());
+      if (id || name || grade || section) {
+        const item = { id, name, grade, section, row: header.index + offset + 2 };
+        if (contacts) item.mobile = String(row[header.contact.column] ?? '').trim();
+        students.push(item);
+      }
     }
-    if (students.length) return students;
+    if (students.length) return contacts ? { students, explicit: header.contact.explicit } : students;
   }
-  throw new Error('أعمدة نور المطلوبة هي رقم الطالب، اسم الطالب، رقم الصف والفصل.');
+  throw new Error(contacts ? 'لم يظهر عمود الجوال في كشف الإرشاد.' : 'أعمدة نور المطلوبة هي رقم الطالب، اسم الطالب، رقم الصف والفصل.');
 };
