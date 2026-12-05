@@ -152,7 +152,7 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
       if (!dialog.open) return;
       if (!entry?.url) throw new NoorActionRequired('لم تظهر الخدمة ضمن قوائم نور المتاحة لهذا الحساب.');
       const frame = element('iframe', null, { title: catalog[id][0], name: 'noor-service-' + crypto.randomUUID(),
-        sandbox: 'allow-scripts allow-same-origin allow-forms allow-downloads allow-modals' });
+        sandbox: 'allow-scripts allow-forms allow-downloads allow-modals' });
       frame.style.cssText = 'display:block;width:100%;height:47vh;border:0';
       const header = element('div', null, { class: 'result-head tool-header' });
       header.append(element('h2', catalog[id][0]), button('إغلاق الخدمة', () => {
@@ -161,18 +161,10 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
       }));
       activeReport = undefined;
       results.hidden = false;
-      notify('progress', 'تحميل الخدمة داخل تقاريري.');
-      frame.addEventListener('load', () => {
-        if (!frame.isConnected) return;
-        const doc = frame.contentDocument;
-        if (doc?.URL === 'about:blank') return;
-        if (!doc?.body || !officialURL(doc.URL) || /\/(?:login|logon|logout|signout)(?:\.aspx)?\/?$/i.test(new URL(doc.URL).pathname)) {
-          notify('warning', 'تعذّر عرض الخدمة داخل اللوحة. تحقق من جلسة نور وصلاحية الخدمة.');
-        } else notify('success', 'ظهرت صفحة الخدمة داخل تقاريري.');
-      });
       if (!menuCommand(entry.node)) frame.src = entry.url.href;
       results.replaceChildren(header, frame);
       if (menuCommand(entry.node) && !submitMenuLink(entry, frame.name)) frame.src = entry.url.href;
+      notify('success', 'أُرسل طلب فتح صفحة الخدمة داخل اللوحة.');
       results.scrollIntoView({ block: 'nearest' });
     } catch (error) {
       notify('error', error.message || 'تعذّر فتح الخدمة من قائمة نور.');
@@ -293,6 +285,9 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
     const dataColumns = headings.map((label, index) => ({ label, index }))
       .filter(({ label }) => !/^(?:م|#|التسلسل|مسلسل|الرقم التسلسلي)$/.test(clean(label)));
     const outputHeadings = ['م', ...dataColumns.map(column => column.label)];
+    const printGradeIndex = outputHeadings.findIndex(label => grade.test(key(label)));
+    const printSectionIndex = outputHeadings.findIndex(label => section.test(key(label)));
+    const splitClasses = printSectionIndex >= 0;
     function outputRows() {
       return visibleRows.map((row, i) => [i + 1, ...dataColumns.map(column => row[column.index] ?? '')]);
     }
@@ -411,17 +406,19 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
         .tracking-grid thead th {white-space:normal;font-size:7pt;print-color-adjust:exact}
         .tracking-grid tbody td {height:5mm}
         .tracking-grid tbody td:nth-child(2) {padding-inline:2pt}
-        .tracking-class + .tracking-class {break-before:page}
-        .tracking-class h2 {font-size:11pt;margin:4pt 0;break-after:avoid}
         .tracking-grid .tracking-total {background:#edf2f1;border-inline-end:1pt solid #738783;print-color-adjust:exact}
       ` : '';
-      if (!globalThis.TaqareeriPrint(table, element('div'), today, '', title, '@page{size:A4 ' + direction.value + '}table{table-layout:auto}' + gridStyles, copy => {
+      const classStyles = splitClasses ? `
+        .tracking-class + .tracking-class {break-before:page}
+        .tracking-class h2 {font-size:11pt;margin:4pt 0;break-after:avoid}
+      ` : '';
+      if (!globalThis.TaqareeriPrint(table, element('div'), today, '', title, '@page{size:A4 ' + direction.value + '}table{table-layout:auto}' + gridStyles + classStyles, copy => {
         const doc = copy.ownerDocument;
-        if (tracking) {
+        if (splitClasses) {
           const groups = new Map();
           for (const row of [...copy.tBodies[0].rows]) {
-            const grade = row.cells[2].textContent.trim();
-            const section = row.cells[3].textContent.trim();
+            const grade = row.cells[printGradeIndex]?.textContent.trim() ?? '';
+            const section = row.cells[printSectionIndex].textContent.trim();
             const id = JSON.stringify([grade, section]);
             if (!groups.has(id)) groups.set(id, { grade, section, rows: [] });
             groups.get(id).rows.push(row);
@@ -431,12 +428,12 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
             const page = doc.createElement('section');
             page.className = 'tracking-class';
             const caption = doc.createElement('h2');
-            caption.textContent = [group.grade, group.section && 'فصل ' + group.section,
+            caption.textContent = [group.grade, group.section ? 'فصل ' + group.section : 'الفصل غير محدد',
               subject.value.trim() && 'المادة ' + subject.value.trim()].filter(Boolean).join(' · ');
             const grid = copy.cloneNode(true);
             group.rows.forEach((row, index) => { row.cells[0].textContent = index + 1; });
             grid.tBodies[0].append(...group.rows);
-            prepareTrackingGrid(grid, direction.value === 'portrait' ? 4 : 6);
+            if (tracking) prepareTrackingGrid(grid, direction.value === 'portrait' ? 4 : 6);
             page.append(caption, grid);
             copy.before(page);
           }
@@ -1141,28 +1138,30 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
     button('كشف متابعة الطلاب', local(() => teacherForm(['الواجبات', 'المشاركة', 'المشاريع', 'الحضور']))),
     button('تصدير التقرير المفتوح', local(exportReport)), button('ملخص المدرسة من كشف الطلاب', local(schoolSummary)));
 
-  const integration = card('الربط مع مدرستي', '⇄', 'integration', 'اختر فصل مدرستي المقابل لكل فصل في نور، ثم اعتمد الربط لتتولى تقاريري التسكين.');
-  const indicator = element('p', 'بانتظار ربط الفصول', { class: 'placement-link-state', role: 'status' });
-  const openPlacement = button('ربط فصول نور بمدرستي', local(async () => {
-    notify('progress', 'فتح شاشة التسكين في مدرستي.');
-    const result = await chrome.runtime.sendMessage({ type: 'taqareeri:noor:open-placement' });
-    if (!result?.ok) throw new NoorActionRequired(result?.error || 'تعذّر فتح مدرستي.');
-    notify(result.opened ? 'success' : 'warning', result.opened
-      ? 'فُتحت شاشة الربط في مدرستي.'
-      : 'افتح لوحة المدرسة في مدرستي ثم اختر تسكين الطلاب واضغط «جلب من نور».');
-  }));
-  integration.append(indicator, openPlacement);
+  const integration = card('التحقق من الاتصال بين مدرستي ونور', '⇄', 'integration');
+  const indicator = element('p', 'بانتظار فحص الاتصال', { class: 'placement-link-state', role: 'status' });
+  const check = button('فحص الاتصال', async () => {
+    check.disabled = true;
+    indicator.dataset.state = 'checking';
+    indicator.textContent = 'جاري التحقق من اتصال المنصتين…';
+    try {
+      if (!globalThis.chrome?.runtime?.id) throw Error('Extension context invalidated');
+      const result = await chrome.runtime.sendMessage({ type: 'taqareeri:noor:check-connection' });
+      if (!result?.ok) throw Error(result?.error || 'تعذّر الحصول على نتيجة الفحص. حدّث صفحة نور.');
+      indicator.dataset.state = 'connected';
+      indicator.textContent = 'متصل · تقاريري تستجيب في نور ولوحة المدرسة في مدرستي';
+    } catch (error) {
+      indicator.dataset.state = 'error';
+      indicator.textContent = /extension context invalidated/i.test(error.message)
+        ? 'انقطع اتصال صفحة نور بالإضافة. حدّث صفحة نور ثم أعد الفحص.' : error.message;
+    } finally {
+      check.disabled = false;
+    }
+  });
+  integration.append(indicator, check);
   attendance.append(nativeButton('التأخر والاستئذان في شؤون المعلمين', 'staff'));
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || sender.tab) return;
-    if (message?.type === 'taqareeri:noor:display-placement-status') {
-      const { linked, total } = message;
-      const connected = total > 0 && linked === total;
-      indicator.classList.toggle('linked', connected);
-      indicator.textContent = connected ? 'تم ربط فصول نور بمدرستي'
-        : total ? 'تم ربط ' + linked + ' من ' + total + ' فصلًا' : 'بانتظار ربط الفصول';
-      return;
-    }
     if (message?.type !== 'taqareeri:noor:read-placement-roster') return;
     exportGuidance('placement', message.term).then(result => {
       notify(result.terms ? 'warning' : 'success', result.terms ? 'اختر الفصل الدراسي في مدرستي.' : 'تم جلب ملف الإرشاد وإرسال الطلاب إلى شاشة التسكين.');

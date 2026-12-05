@@ -1,5 +1,17 @@
 globalThis.TaqareeriPrint = (content, counts, date, result, titleText = 'تقرير التحضير اليومي', customStyles = '', preparePreview) => {
-  const preview = window.open('about:blank', '_blank');
+  const isolated = location.hostname === 'noor.moe.gov.sa';
+  const preview = isolated ? {
+    document: document.implementation.createHTMLDocument(),
+    CSSStyleSheet,
+    print() {
+      void chrome.runtime.sendMessage({
+        type: 'taqareeri:print-noor',
+        title: doc.title,
+        html: doc.body.innerHTML,
+        css: Array.from(styles.cssRules, rule => rule.cssText).join('\n'),
+      }).catch(() => {});
+    },
+  } : window.open('about:blank', '_blank');
   if (!preview) return false;
   preview.opener = null;
   const doc = preview.document;
@@ -53,7 +65,7 @@ globalThis.TaqareeriPrint = (content, counts, date, result, titleText = 'تقر�
     }
     ${customStyles}
   `);
-  doc.adoptedStyleSheets = [styles];
+  if (!isolated) doc.adoptedStyleSheets = [styles];
   const printButton = doc.createElement('button');
   printButton.type = 'button';
   printButton.textContent = 'طباعة أو حفظ PDF';

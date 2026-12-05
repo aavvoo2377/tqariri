@@ -763,7 +763,12 @@
   }
   get('service-student-placement').addEventListener('click', () => openPlacementPanel());
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (message?.type !== 'taqareeri:noor:show-placement' || sender.id !== chrome.runtime.id || sender.tab) return;
+    if (sender.id !== chrome.runtime.id || sender.tab) return;
+    if (message?.type === 'taqareeri:noor:probe-madrasati') {
+      respond({ school: Boolean(school.selectedSchoolId()) });
+      return;
+    }
+    if (message?.type !== 'taqareeri:noor:show-placement') return;
     if (!school.selectedSchoolId()) { respond({ ok: false }); return; }
     openPlacementPanel(true);
     respond({ ok: true });

@@ -6,7 +6,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
     <header><h1 id="placement-title">تسكين الطلاب في الفصول</h1><button id="placement-close" type="button">إغلاق</button></header>
     <div class="body placement-body">
       <div class="toolbar">
-        <label for="placement-file">ملف الطلاب من نور</label>
+        <label for="placement-file">ملف الإرشاد من نور</label>
         <input id="placement-file" type="file" accept=".xls,.xlsx">
         <select id="placement-term" aria-label="الفصل الدراسي في نور" hidden></select>
         <button id="placement-pull" type="button">جلب ملف الإرشاد من نور</button>
@@ -370,7 +370,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
         const transfers = new Map();
         let byName = 0;
         for (const student of outcome.checkAssignment) {
-          const assignment = found.get(student.id);
+          const assignment = found.get(student.id) ?? { rooms: [], byName: false };
           const current = assignment.rooms[0];
           if (assignment.rooms.length === 1 && current.url.href === room.url.href) {
             confirmed.add(student.id);
@@ -391,7 +391,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
           }
         }
         for (const { source, students: moving } of transfers.values()) {
-          if (stopping) break;
+          if (stopping || (fromNoor && sourceSchool !== currentSchool())) break;
           get('status').textContent = `جاري نقل ${moving.length} من ${source.name} إلى ${room.name} والتحقق…`;
           const signal = AbortSignal.any([assignmentCheck.signal, AbortSignal.timeout(50000)]);
           let moved;
@@ -412,6 +412,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
         }
         outcome.verified += confirmed.size;
         outcome.review = outcome.review.filter(student => !confirmed.has(student.id));
+        outcome.checkAssignment = outcome.checkAssignment.filter(student => !confirmed.has(student.id));
         outcome.reasons = reasons;
         const complete = outcome.verified === group.length;
         outcome.kind = complete ? 'success' : 'review';
@@ -419,6 +420,8 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
         render();
       }
       return transferCount;
+    } catch {
+      return 0;
     } finally {
       assignmentCheck = null;
       progress.value = finished;
@@ -464,7 +467,34 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
         progress.value = ++finished;
         render();
       }
-      const transferred = await verifyAssignments(jobs);
+      let transferred = (await verifyAssignments(jobs)) ?? 0;
+      for (const { room } of jobs) {
+        if (stopping || (fromNoor && sourceSchool !== currentSchool())) {
+          stopping = true;
+          break;
+        }
+        const outcome = outcomes.get(room.url.href);
+        const remaining = outcome?.review?.filter(student =>
+          !outcome.reasons?.get(student.id)?.startsWith('ظهر الطالب في أكثر من قائمة فصل'));
+        if (!remaining?.length) continue;
+        get('status').textContent = `جاري إعادة محاولة تسكين ${remaining.length} طالبًا في ${room.name}…`;
+        try {
+          const retry = await globalThis.TaqareeriPlacementPlatform.place(room, remaining, AbortSignal.timeout(50000));
+          const unresolved = new Set(retry.review.map(student => student.id));
+          const attempted = new Set(remaining.map(student => student.id));
+          outcome.review = outcome.review.filter(student => !attempted.has(student.id) || unresolved.has(student.id));
+          outcome.checkAssignment = retry.checkAssignment;
+          outcome.verified += retry.verified;
+          outcome.newlyAdded += retry.newlyAdded;
+          outcome.reason = retry.reason || outcome.reason;
+          outcome.kind = outcome.review.length ? 'review' : 'success';
+          outcome.label = `${outcome.kind === 'success' ? 'تم التحقق' : 'للمراجعة'} · ${outcome.verified} من ${outcome.verified + outcome.review.length}`;
+          render();
+        } catch {
+          // Keep the last verified outcome so the final lookup can still resolve it.
+        }
+      }
+      if (!stopping) transferred += (await verifyAssignments(jobs)) ?? 0;
       get('status').textContent = stopping ? `توقف التسكين بعد معالجة ${finished} من ${jobs.length} فصلًا.`
           : `اكتملت معالجة ${finished} فصلًا.${transferred ? ` تأكّد نقل ${transferred} طالبًا إلى فصولهم.` : ''} تظهر بالأخضر الفصول التي تأكّد تسكين جميع طلابها.`;
     } finally {

@@ -2,7 +2,7 @@
   const noor = 'https://noor.moe.gov.sa';
   const madrasati = 'https://schools.madrasati.sa';
   const routeKey = id => 'noor-placement:' + id;
-  const actions = new Set(['taqareeri:noor:open-placement', 'taqareeri:noor:pull-roster', 'taqareeri:noor:placement-status']);
+  const actions = new Set(['taqareeri:noor:check-connection', 'taqareeri:noor:open-placement', 'taqareeri:noor:pull-roster', 'taqareeri:noor:placement-status']);
   function inSite(url, origin) {
     try {
       const page = new URL(url);
@@ -26,6 +26,16 @@
   async function handle(message, sender) {
     const tab = sender.tab;
     if (sender.frameId !== 0 || !Number.isInteger(tab?.id)) throw Error('افتح الخدمة من تبويب المنصة مباشرة.');
+    if (message.type === 'taqareeri:noor:check-connection') {
+      if (!inSite(sender.url, noor)) throw Error('ابدأ فحص الاتصال من نور.');
+      const tabs = await chrome.tabs.query({ url: madrasati + '/*' });
+      if (!tabs.length) throw Error('افتح مدرستي في ملف Chrome نفسه وسجّل الدخول.');
+      const replies = await Promise.all(tabs.map(candidate =>
+        chrome.tabs.sendMessage(candidate.id, { type: 'taqareeri:noor:probe-madrasati' }, { frameId: 0 }).catch(() => null)));
+      if (replies.some(reply => reply?.school)) return { ok: true };
+      if (replies.some(Boolean)) throw Error('تقاريري متصلة بمدرستي. افتح لوحة المدرسة بحساب يتيح إدارتها، ثم أعد الفحص.');
+      throw Error('تبويب مدرستي مفتوح لكن تقاريري لا تستجيب فيه. حدّث صفحة مدرستي وتأكد من تفعيل الإضافة لهذا الموقع.');
+    }
     if (message.type === 'taqareeri:noor:open-placement') {
       if (!inSite(sender.url, noor)) throw Error('ابدأ الربط من واجهة نور.');
       const tabs = await chrome.tabs.query({ url: madrasati + '/*' });

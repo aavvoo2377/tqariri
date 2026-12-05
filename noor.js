@@ -125,7 +125,7 @@
     ['الطلاب والإرشاد', ['classes', 'distribution', 'check', 'guidance']],
     ['الغياب والانضباط', ['attendance']],
     ['الدرجات والتقارير', ['grades', 'exams']],
-    ['الربط مع مدرستي', ['integration']],
+    ['التحقق من الاتصال', ['integration']],
   ];
   const navigation = element('nav', null, { class: 'service-nav', 'aria-label': 'أقسام خدمات نور' });
   function selectGroup(index) {
@@ -170,6 +170,13 @@
     .dialog-top header {background:radial-gradient(ellipse at 8% 125%,#31706b,transparent 54%),linear-gradient(112deg,#143e46,#113b3b);padding:19px 24px}
     #noor-title {display:flex;align-items:center;gap:10px}
     #noor-title img {flex:none;border-radius:8px}
+    .placement-link-state[data-state=connected]::before {background:#239653}
+    .placement-link-state[data-state=error]::before {background:#b72f32}
+    .placement-link-state[data-state=checking]::before {background:#b2760a}
+    @media(prefers-reduced-motion:no-preference) {
+      .placement-link-state:is([data-state=checking],[data-state=connected])::before {animation:connection-pulse 1.4s ease-out infinite}
+      @keyframes connection-pulse {from {box-shadow:0 0 0 0 currentColor} to {box-shadow:0 0 0 6px transparent}}
+    }
     main {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
     .service-nav,.cards,.results {grid-column:1;grid-row:auto}
     .service-nav {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:5px;gap:4px;background:#e7eeec;border-radius:14px;border:0}
