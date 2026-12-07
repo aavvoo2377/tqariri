@@ -13,7 +13,17 @@ void (async () => {
   styles.replaceSync(report.css);
   document.adoptedStyleSheets = [styles];
   document.body.replaceChildren(...parsed.body.childNodes);
-  document.querySelector('button')?.addEventListener('click', () => window.print());
-  await Promise.allSettled([...document.images].map(image => image.decode()));
+  const printButton = document.querySelector('button');
+  if (printButton) printButton.disabled = true;
+  for (const logo of document.querySelectorAll('img[data-ministry-logo]')) {
+    logo.src = chrome.runtime.getURL('icons/ministry-of-education.png');
+  }
+  await Promise.all([...document.images].map(image => image.decode().catch(() => {
+    image.replaceWith(document.createTextNode(image.alt));
+  })));
+  if (printButton) {
+    printButton.disabled = false;
+    printButton.addEventListener('click', () => window.print());
+  }
   window.print();
 })().catch(() => { document.body.textContent = 'تعذّر فتح معاينة الطباعة. أعد المحاولة من التقرير.'; });

@@ -184,6 +184,21 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       : 'حدّد تاريخ بداية الأسبوع الدراسي الأول لتظهر تواريخ الأسابيع.';
   }
 
+  function withPreparedActivities(rows) {
+    return rows.map(row => ({
+      ...row,
+      days: row.days.map(day => ({
+        ...day,
+        periods: day.periods.map(lesson => {
+          const subject = (lesson?.subject || lesson?.calendarSubject || '').trim();
+          return /^(?:\(نشاط\)|نشاط|النشاط|حصة النشاط|نشاط طلابي)$/.test(subject)
+            ? { ...lesson, subject: 'نشاط', state: 'prepared' }
+            : lesson;
+        }),
+      })),
+    }));
+  }
+
   function lessonTotals(periods) {
     const found = periods.filter(Boolean);
     const unprepared = found.filter(lesson => lesson.state === 'unprepared').length;
@@ -319,6 +334,12 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
         preparation.async += totals.async;
         cell.textContent = `${totals.prepared} من ${totals.all}`;
         cell.className = totals.unprepared ? 'unprepared' : 'day-prepared';
+        if (day.periods.some(lesson => lesson?.subject === 'نشاط')) {
+          const marker = document.createElement('span');
+          marker.className = 'activity-marker';
+          marker.textContent = 'نشاط';
+          cell.append(' ', marker);
+        }
       }
       if (withoutLessons) emptyTeachers += 1;
       missingDays += unavailable;
@@ -447,7 +468,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
         setStage(3, 97);
         const calendarNames = new Set(rows.flatMap(row => row.days.map(day => day.schoolName).filter(Boolean)));
         const schoolName = calendarNames.size === 1 ? calendarNames.values().next().value : roster.schoolName;
-        const rendered = comprehensive.render({ rows, details, sources, dates, dayNames, holidays, week: weekName(index), term: calendar.term,
+        const rendered = comprehensive.render({ rows: plan ? rows : withPreparedActivities(rows), details, sources, dates, dayNames, holidays, week: weekName(index), term: calendar.term,
           classrooms, prepared, schoolName, target: tableWrap, counts });
         const summary = roster.incomplete ? 'تغطية قائمة المعلمين غير مكتملة.' : '';
         status.textContent = plan ? [rendered?.status, summary].filter(Boolean).join(' · ') : summary || 'اكتمل إعداد التقرير.';
@@ -461,7 +482,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
 
       signal.throwIfAborted();
       setStage(3, 97);
-      const read = render(rows, dates, teachingDates.length);
+      const read = render(withPreparedActivities(rows), dates, teachingDates.length);
       const seconds = ((performance.now() - started) / 1000).toFixed(1);
       const summary = `${week} · تمت قراءة ${read} من ${expected} جدول يومي في ${seconds} ثانية${roster.incomplete ? ' · قائمة المعلمين قد تكون ناقصة' : ''}`;
       status.textContent = read ? `${summary} · ${rosterStatus}` : `${summary} · تعذّر تأكيد تواريخ الجداول. · ${rosterStatus}`;

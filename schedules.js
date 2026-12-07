@@ -22,7 +22,40 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
     .schedule-dialog progress { width: 100%; accent-color: #136b60; }
     .schedule-status { margin-block: 10px; }
     .schedule-search { width: min(240px, 100%); }
-    .schedule-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 14px; }
+    .schedule-dialog .schedule-results {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: start;
+      gap: 22px;
+      overflow-x: auto;
+    }
+    .schedule-dialog .schedule-results .teacher-schedule {
+      min-width: 50rem;
+      border: 1px solid #c9dcd8;
+      line-height: 1.4;
+    }
+    .schedule-dialog .schedule-results caption {
+      padding: 11px 16px;
+      border-color: #c9dcd8;
+      border-radius: 12px 12px 0 0;
+      background: #dceee8;
+      color: #17463e;
+      font-size: 1rem;
+    }
+    .schedule-dialog .schedule-results :is(th, td) {
+      padding: 8px 7px;
+      border-color: #d4e1df;
+      overflow-wrap: normal;
+    }
+    .schedule-dialog .schedule-results th {
+      background: #edf5f3;
+      color: #234b45;
+      white-space: nowrap;
+    }
+    .schedule-dialog .schedule-results thead th:first-child { width: 10%; }
+    .schedule-dialog .schedule-results td { color: #46615e; }
+    .schedule-dialog .schedule-results tbody tr:nth-child(even) td:not(.schedule-note, .no-schedule) { background: #f7faf9; }
+    .schedule-dialog .schedule-results .schedule-subject { margin-block-end: 2px; color: #173c36; }
   `);
   shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, screenStyles];
 
@@ -286,11 +319,15 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
     doc.documentElement.lang = 'ar';
     doc.documentElement.dir = 'rtl';
     doc.title = `${reportTitle} - ${weekField?.value || readDate}`;
+    const perPage = Number(pageSize.value);
+    const compactLayout = perPage === 4;
+    const margin = compactLayout ? 6 : 10;
+    const sheetWidth = 296 - 2 * margin;
     const styles = new preview.CSSStyleSheet();
     styles.replaceSync(tableStyles + `
-      @page { size: A4 landscape; margin: 10mm; }
+      @page { size: A4 landscape; margin: ${margin}mm; }
       body { margin: 0; color: #203746; font: 10pt/1.25 Dubai, Arial, sans-serif; }
-      .schedule-sheet { box-sizing: border-box; width: 276mm; margin-inline: auto; }
+      .schedule-sheet { box-sizing: border-box; width: ${sheetWidth}mm; margin-inline: auto; }
       .schedule-heading { margin-bottom: 10pt; border-bottom: 1pt solid #415866; padding-bottom: 5pt; }
       .schedule-heading h1 { margin: 0; font-size: 16pt; overflow-wrap: anywhere; }
       .schedule-heading p { margin: 2pt 0 0; }
@@ -304,8 +341,19 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
       .schedule-print { font: inherit; padding: 4pt 8pt; }
       @media screen {
         .schedule-print { margin: 10pt; }
-        .schedule-page { margin: 0 auto 12pt; width: 276mm; }
+        .schedule-page { margin: 0 auto 12pt; width: ${sheetWidth}mm; }
       }
+      ${compactLayout ? `
+        .schedule-heading { margin-bottom: 5pt; padding-bottom: 3pt; }
+        .schedule-heading h1 { font-size: 13pt; }
+        .schedule-heading p { font-size: 8pt; }
+        .schedule-sheet-grid { gap: 6pt 8pt; }
+        .teacher-schedule { font-size: 8pt; line-height: 1.15; }
+        .teacher-schedule caption { padding: 3pt 4pt; font-size: 8.5pt; }
+        .two-columns .teacher-schedule :is(th, td) { padding: 1.25pt 1.5pt; }
+        .teacher-schedule thead th:first-child { width: 10%; }
+        .teacher-schedule small { font-size: .9em; }
+      ` : ''}
       @media print {
         .schedule-print { display: none; }
         .schedule-page { break-inside: avoid; }
@@ -321,12 +369,10 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
     doc.body.replaceChildren(printAgain);
 
     const tables = classMode ? [...results.children] : teacherTables;
-    const perPage = Number(pageSize.value);
     const name = schoolField.value.trim();
     const range = classMode ? `تاريخ القراءة ${readDate}`
       : `من ${weekField.value} إلى ${shiftDate(weekField.value, weekdays.length - 1)}`;
-    // A4 landscape has 190 mm of printable height with the chosen margins.
-    const maxHeight = 188 * 96 / 25.4;
+    const maxHeight = (208 - 2 * margin) * 96 / 25.4;
     for (let index = 0; index < tables.length; index += perPage) {
       const page = doc.createElement('section');
       page.className = 'schedule-page';

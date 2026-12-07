@@ -78,7 +78,7 @@ globalThis.TaqareeriWorkbookSheets = async function* (file) {
   }
 };
 
-globalThis.TaqareeriPlacementWorkbook = async (file, { contacts = false } = {}) => {
+globalThis.TaqareeriPlacementWorkbook = async (file, { contacts = false, context = false } = {}) => {
   if (file.size < 8 || file.size > 20_000_000) throw Error('حجم ملف الإرشاد غير صالح.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   const legacy = [208, 207, 17, 224, 161, 177, 26, 225].every((value, i) => bytes[i] === value);
@@ -86,6 +86,16 @@ globalThis.TaqareeriPlacementWorkbook = async (file, { contacts = false } = {}) 
   const workbook = XLSX.read(bytes, { type: 'array', cellFormula: false, cellHTML: false });
   const normalize = value => value.normalize('NFKC').replace(/[أإآ]/g, 'ا').replace(/[\u064b-\u065f\u0640]/g, '');
   const columns = ['رقم الطالب', 'اسم الطالب', 'رقم الصف', 'الفصل'].map(normalize);
+  const schoolNames = new Set();
+  if (context) {
+    for (const sheetName of workbook.SheetNames) {
+      const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, range: 'A1:AZ20' });
+      for (const row of rows) {
+        const cells = row.map(value => String(value ?? '').trim()).filter(Boolean);
+        if (cells.length === 2 && /^اسم المدرس[ةه]\s*[:：]?$/.test(normalize(cells[0]))) schoolNames.add(cells[1]);
+      }
+    }
+  }
   for (const sheetName of workbook.SheetNames) {
     const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, raw: false, blankrows: true });
     let header;
@@ -113,7 +123,10 @@ globalThis.TaqareeriPlacementWorkbook = async (file, { contacts = false } = {}) 
         students.push(item);
       }
     }
-    if (students.length) return contacts ? { students, explicit: header.contact.explicit } : students;
+    if (students.length) {
+      if (context) return { students, schoolName: schoolNames.size === 1 ? [...schoolNames][0] : '' };
+      return contacts ? { students, explicit: header.contact.explicit } : students;
+    }
   }
   throw new Error(contacts ? 'لم يظهر عمود الجوال في كشف الإرشاد.' : 'أعمدة نور المطلوبة هي رقم الطالب، اسم الطالب، رقم الصف والفصل.');
 };

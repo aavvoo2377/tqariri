@@ -77,7 +77,7 @@
         throw Error(result?.error || 'لم يصل كشف صالح للتسكين من نور.');
       }
       await chrome.storage.session.set({ [routeKey(tab.id)]: source.id });
-      return { ok: true, students: result.students };
+      return { ok: true, students: result.students, schoolName: result.schoolName, term: result.term };
     }
     const { linked, total } = message;
     if (!Number.isInteger(linked) || !Number.isInteger(total) || linked < 0 || linked > total || total > 10000) {

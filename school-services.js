@@ -69,6 +69,13 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     .student-sheet.sheet-grid .sheet-entry { min-width: 0; min-height: 1.5em; padding: 0; overflow-wrap: anywhere; background: transparent; }
     .student-sheet.sheet-grid .sheet-total { background: #e5ecea; border-inline-end: 1.5px solid #718985; }
     .student-sheet.sheet-grid :is(.sheet-group, .sheet-total) { print-color-adjust: exact; }
+    .student-sheet.sheet-plain { table-layout: fixed; width: 100%; font-size: 9pt; }
+    .student-sheet.sheet-plain :is(th, td) { border: 1px solid #9aaca9; text-align: center; vertical-align: middle; padding: 2pt 4pt; }
+    .student-sheet.sheet-plain thead th { font-weight: 700; color: #173b40; background: var(--sheet-band, #e7f2ee); print-color-adjust: exact; }
+    .student-sheet.sheet-plain .sheet-number { width: 5%; }
+    .student-sheet.sheet-plain .sheet-student { width: 27%; }
+    .student-sheet.sheet-plain tbody :nth-child(2) { text-align: start; }
+    .student-sheet.sheet-plain .sheet-entry { min-height: 1.2em; overflow-wrap: anywhere; }
   `;
   const sheetPrintStyles = `
     .student-sheet-masthead { display: grid; grid-template-columns: minmax(0, 1fr) 30mm minmax(0, 1fr);
@@ -77,8 +84,8 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     .student-sheet-masthead .student-sheet-school { font-weight: 700; }
     .student-sheet-title { margin: 0 0 4pt; text-align: center; color: #153e40; }
     .student-sheet-logo { display: block; width: 26mm; height: 20mm; object-fit: contain; margin-inline: auto; }
-    .student-sheet-details { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4pt 24pt;
-      margin: 4pt 0; padding: 3pt 6pt; border-block: 1px solid #b7c9c5; }
+    .student-sheet-details { display: flex; flex-wrap: wrap; justify-content: center; gap: 3pt 28pt;
+      margin: 3pt 0; padding: 0 6pt; text-align: center; }
     .student-sheet-details span { overflow-wrap: anywhere; }
     .student-sheet-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3pt 12pt; margin: 4pt 0 5pt; }
     .student-sheet-context .student-sheet-count { padding: 1pt 5pt; background: #edf4f1; border: 1px solid #c8d8d2;
@@ -95,7 +102,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     .student-sheet[data-period-exam] :is(th, td) { print-color-adjust: exact; }
     .student-sheet-signature { display: flex; align-items: end; gap: 8pt; margin-block: 11pt 0;
       min-height: 17pt; break-inside: avoid; }
-    .student-sheet-signature span { width: 40mm; border-bottom: 1px solid #708b85; }
+    .student-sheet-signature .signature-line { width: 40mm; border-bottom: 1px solid #708b85; }
   `;
   const landscapeSheetGrid = `
     @media print {
@@ -105,7 +112,12 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     }
   `;
   const portraitSheetPage = `
-    @media screen { body { width: 194mm; max-width: calc(100% - 32px); padding: 0; } }
+    @page { margin: 8mm 12mm; }
+    @media screen { body { width: 186mm; max-width: calc(100% - 32px); padding: 0; } }
+    @media print {
+      body { width: auto; max-width: 100%; padding: 0; }
+      .student-sheet { width: 100%; max-width: 100%; }
+    }
   `;
 
   const sheet = new CSSStyleSheet();
@@ -210,7 +222,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
 
   async function readStudentStatistics(signal, progress) {
     const schoolId = school.selectedSchoolId();
-    if (!schoolId) throw Error('افتح لوحة المدرسة المطلوبة في مدرستي ثم أعد الجلب.');
+    if (!schoolId) throw Error(school.schoolAccessMessage);
     const semesterPage = new URL('/SchoolManagmentReports/TeacherDetailsReport/EducationalReports', location.origin);
     semesterPage.searchParams.set('SchoolId', schoolId);
     const request = (url, body) => fetch(url, { method: body ? 'POST' : 'GET', body, credentials: 'same-origin',
@@ -487,10 +499,10 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
             <label>المادة <input data-sheet-subject maxlength="120"></label>
             <label>اسم المعلّم <input data-sheet-teacher maxlength="120"></label>
             <label><input type="checkbox" data-sheet-logo> إظهار شعار وزارة التعليم</label>
+            <label><input type="checkbox" data-sheet-signature> إظهار خانة توقيع المعلّم</label>
           </div>
           <div class="toolbar" data-exam-options hidden>
             <label>مسمّى الاختبار <input data-exam-title maxlength="140" placeholder="كشف رصد درجة اختبار الفترة"></label>
-            <label><input type="checkbox" data-exam-signature> إظهار خانة توقيع المعلّم</label>
           </div>
         </div>` : ''}
         <p data-status role="status"></p><progress data-progress aria-label="جاري جلب البيانات" hidden></progress>
@@ -534,13 +546,14 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
       const headers = ['م', ...columns];
       const labels = columns.slice(1);
       const drafts = sheetDrafts.get(activeSheet);
-      table.className = grouped ? 'student-sheet sheet-grid' : 'student-sheet';
+      const plain = !grouped && !periodExam;
+      const bands = ['#e6efdc', '#dfeaf4', '#f8ebd6', '#e8e2f2'];
+      table.className = grouped ? 'student-sheet sheet-grid' : plain ? 'student-sheet sheet-plain' : 'student-sheet';
       table.dataset.layout = layout;
       table.toggleAttribute('data-period-exam', periodExam);
       const head = table.createTHead();
       let fields = labels.map((name, index) => ({ name, index, slot: 1 }));
       if (grouped) {
-        const bands = ['#e6efdc', '#dfeaf4', '#f8ebd6', '#e8e2f2'];
         const groups = addRow(head, headers, true);
         const slots = head.insertRow();
         groups.cells[0].className = 'sheet-number';
@@ -564,7 +577,14 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
           th.className = slot === 'T' ? 'sheet-cell sheet-total' : 'sheet-cell';
           slots.append(th);
         }
-      } else addRow(head, headers, true);
+      } else {
+        const heading = addRow(head, headers, true);
+        if (plain) {
+          heading.cells[0].className = 'sheet-number';
+          heading.cells[1].className = 'sheet-student';
+          labels.forEach((_, index) => heading.cells[index + 2].style.setProperty('--sheet-band', bands[index % bands.length]));
+        }
+      }
       const body = table.createTBody();
       const fixed = 2;
       rows.forEach(([name], index) => {
@@ -650,7 +670,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
           roster = await listStudents(signal, scope);
           signal.throwIfAborted();
           const classes = [...new Set(roster.records.map(record => record.classroom).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar'));
-          if (!classes.length) throw Error('لم تُقرأ فصول الطلاب من مدرستي.');
+          if (!classes.length) throw Error(school.schoolAccessMessage);
           const schoolField = get('sheet-school');
           if (sheetScope !== scope || !schoolField.value.trim()) schoolField.value = school.currentSchoolName(scope);
           sheetScope = scope;
@@ -752,15 +772,20 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
         brand.append(logo);
       }
       let last = content;
-      if (data.periodExam) {
-        doc.body.classList.add('student-sheet-exam');
-        if (get('exam-signature').checked) {
-          const signature = doc.createElement('p');
-          signature.className = 'student-sheet-signature';
-          signature.append('توقيع المعلّم', doc.createElement('span'));
-          content.after(signature);
-          last = signature;
-        }
+      if (data.periodExam) doc.body.classList.add('student-sheet-exam');
+      if (get('sheet-signature').checked) {
+        const signature = doc.createElement('p');
+        signature.className = 'student-sheet-signature';
+        const teacher = get('sheet-teacher').value.trim();
+        signature.append('اسم المعلّم');
+        const name = doc.createElement('span');
+        name.textContent = teacher;
+        if (!teacher) name.className = 'signature-line';
+        const line = doc.createElement('span');
+        line.className = 'signature-line';
+        signature.append(name, 'التوقيع', line);
+        content.after(signature);
+        last = signature;
       }
 
       if (orientation === 'portrait') {

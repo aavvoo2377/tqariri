@@ -9,7 +9,11 @@ globalThis.TaqareeriPrint = (content, counts, date, result, titleText = 'تقر�
         title: doc.title,
         html: doc.body.innerHTML,
         css: Array.from(styles.cssRules, rule => rule.cssText).join('\n'),
-      }).catch(() => {});
+      }).then(opened => {
+        if (!opened) throw Error('Preview unavailable');
+      }).catch(() => {
+        content.dispatchEvent(new Event('taqareeri-print-failed'));
+      });
     },
   } : window.open('about:blank', '_blank');
   if (!preview) return false;
@@ -42,6 +46,7 @@ globalThis.TaqareeriPrint = (content, counts, date, result, titleText = 'تقر�
     .async, .day-prepared { background: #d9f2e5; color: #155038; print-color-adjust: exact; }
     td.unprepared { background: #fbe2db; color: #802c19; print-color-adjust: exact; }
     td .unprepared { color: #802c19; }
+    .activity-marker { display: inline-block; border-radius: 4px; padding: 1px 5px; background: #dceeff; color: #164b72; print-color-adjust: exact; }
     .no-schedule { background: #fff3e7; color: #a44817; font-weight: 600; print-color-adjust: exact; }
     .holiday { background: #fff0ae; color: #604600; font-weight: 650; print-color-adjust: exact; }
     .weekly-breakdown { display: none; }
@@ -75,6 +80,10 @@ globalThis.TaqareeriPrint = (content, counts, date, result, titleText = 'تقر�
   printStatus.hidden = true;
   function showPrintStatus(message) {
     if (preview.closed) return;
+    if (isolated) {
+      content.dispatchEvent(new Event('taqareeri-print-failed'));
+      return;
+    }
     printStatus.textContent = message;
     printStatus.hidden = false;
   }

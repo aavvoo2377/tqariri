@@ -1,4 +1,5 @@
 globalThis.TaqareeriSchool = (() => {
+  const schoolAccessMessage = 'قد يكون لاتملك صلاحية لنفيذ المهام هذه أو لم تسجل الدخول من حساب المدير أو من يملك صلاحية';
   const rosterPath = '/SchoolManagment/Teachers';
   const timetablePath = /^\/(?:schoolmanagment\/lessons\/timetable|timestructure\/timetable\/index)(?:\/|$)/i;
   const rosterRoute = /^\/schoolmanagment\/teachers\/?$/i;
@@ -202,7 +203,7 @@ globalThis.TaqareeriSchool = (() => {
     const response = await fetch(url.href, { signal, credentials: 'same-origin' });
     const actual = sameOriginUrl(response.url, url, rosterRoute);
     if (!response.ok || !actual || (schoolId(url) && schoolId(actual) !== schoolId(url))) {
-      throw new Error('لم نستطع فتح قائمة المدرسة. تأكد من تسجيل الدخول واختيار المدرسة في مدرستي.');
+      throw new Error(schoolAccessMessage);
     }
     const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
     return { ...parseRoster(doc, actual), schoolName: schoolName(doc, schoolId(actual)) };
@@ -1624,6 +1625,6 @@ globalThis.TaqareeriSchool = (() => {
     }
   }
 
-  return { loadTeachers, selectedSchoolId, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames, referenceSubject,
+  return { loadTeachers, schoolAccessMessage, selectedSchoolId, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames, referenceSubject,
     localDate, weekday, shiftDate, weekdays, ordinals, noSchedule, breakPeriod, currentSchoolName: (id, doc = document) => schoolName(doc, id) };
 })();

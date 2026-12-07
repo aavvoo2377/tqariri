@@ -39,11 +39,14 @@
       .days { display: flex; flex-wrap: wrap; gap: 6px; margin: 13px 0; }
       .days button[aria-pressed="true"] { background: #d9f0e8; border-color: #136b60; color: #0f554c; }
       #status { min-height: 1.5em; margin: 10px 0; }
+      [data-access-warning] { color: #ac271d !important; font-weight: 650; }
+      #services-access-warning { margin: 0; padding: 10px 13px; border: 1px solid #e8b3ab; border-radius: 9px; background: #fff0ed; }
       .counts { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
       .badge { display: inline-block; border-radius: 5px; padding: 4px 8px; background: #e8eef0; color: #24474f; }
       .async, .day-prepared { background: #d9f2e5; color: #155038; }
       .sync { background: #deecfc; color: #15426e; }
       .unprepared { background: #fbe2db; color: #802c19; }
+      .activity-marker { display: inline-block; border-radius: 5px; padding: 1px 6px; background: #dceeff; color: #164b72; }
       .warning { background: #f9efd3; color: #694e0e; }
       .holiday { background: #fff0ae; color: #604600; font-weight: 650; }
       .audit-section h2 { margin: 15px 0 7px; font-size: 16px; }
@@ -147,6 +150,7 @@
         <button id="services-close" type="button">إغلاق</button>
       </header>
       <div class="body service-list">
+        <p id="services-access-warning" data-access-warning role="status" hidden></p>
         <div id="release-update" class="badge" hidden>
           <span id="release-status" role="status"></span>
           <a id="release-download" target="_blank" rel="noopener noreferrer">تنزيل التحديث</a>
@@ -217,6 +221,16 @@
   document.body.append(host);
 
   const get = id => shadow.getElementById(id);
+  const accessWarnings = new MutationObserver(records => {
+    for (const { target } of records) {
+      const node = target.nodeType === Node.TEXT_NODE ? target.parentElement : target;
+      if (!(node instanceof Element)) continue;
+      if (!node.childElementCount || node.hasAttribute('data-access-warning')) {
+        node.toggleAttribute('data-access-warning', node.textContent.includes(school.schoolAccessMessage));
+      }
+    }
+  });
+  accessWarnings.observe(shadow, { childList: true, characterData: true, subtree: true });
   const dialog = get('daily');
   const services = get('services');
   const sections = [...services.querySelectorAll('.service-group')];
@@ -337,6 +351,18 @@
         cell.textContent = '—';
         continue;
       }
+      if (lesson.subject === 'نشاط') {
+        const marker = document.createElement('span');
+        marker.className = 'activity-marker';
+        marker.textContent = 'نشاط';
+        cell.append(marker);
+        if (lesson.classroom) {
+          const classroom = document.createElement('small');
+          classroom.textContent = lesson.classroom;
+          cell.append(classroom);
+        }
+        continue;
+      }
       if (lesson.state === 'sync' || lesson.state === 'async') {
         cell.className = `lesson-type ${lesson.state}`;
         cell.textContent = lesson.classroom || captions.prepared;
@@ -394,6 +420,12 @@
   }
 
   function updateRow(report, row, index) {
+    row = { ...row, periods: row.periods.map(lesson => {
+      const subject = (lesson?.subject || lesson?.calendarSubject || '').trim();
+      return /^(?:\(نشاط\)|نشاط|النشاط|حصة النشاط|نشاط طلابي)$/.test(subject)
+        ? { ...lesson, subject: 'نشاط', state: 'prepared' }
+        : lesson;
+    }) };
     report.rows[index] = row;
     if ((row.periodCount >= 8 || row.periods[7]) && report.size < 8) {
       report.size = 8;
@@ -678,6 +710,12 @@
 
   void checkRelease();
   function openServices() {
+    const warning = get('services-access-warning');
+    let schoolSelected = false;
+    try { schoolSelected = Boolean(school.selectedSchoolId()); }
+    catch { /* The current page does not identify one selected school. */ }
+    warning.textContent = schoolSelected ? '' : school.schoolAccessMessage;
+    warning.hidden = schoolSelected;
     services.showModal();
     void checkRelease();
   }
@@ -758,7 +796,7 @@
     showService(openStudentLogin);
   });
   function openPlacementPanel(direct = false) {
-    openPlacement ??= globalThis.TaqareeriStudentPlacement(shadow, openDataCheck.listPlacementClasses, school.selectedSchoolId);
+    openPlacement ??= globalThis.TaqareeriStudentPlacement(shadow, openDataCheck.listPlacementClasses, school.selectedSchoolId, school.currentSchoolName);
     showService(() => { void openPlacement(direct); });
   }
   get('service-student-placement').addEventListener('click', () => openPlacementPanel());

@@ -144,7 +144,7 @@ globalThis.TaqareeriAdminTools = (shadow, school) => {
 
   function schoolScope() {
     const id = school.selectedSchoolId();
-    if (!id || !/^[\w+=.-]+$/.test(id)) throw Error('افتح لوحة المدرسة المطلوبة في مدرستي أولًا.');
+    if (!id || !/^[\w+=.-]+$/.test(id)) throw Error(school.schoolAccessMessage);
     return id;
   }
 

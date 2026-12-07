@@ -13,7 +13,7 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
     grades: ['إدخال الدرجات', 'رصد الدرجات'],
     skills: ['إدخال نتائج المهارة على مستوى طالب ومادة', 'رصد المهارات'],
     missingSkills: ['الفصول الغير مرصدة مهاراتها', 'الفصول غير المرصدة مهاراتها'],
-    results: ['نتائج طلاب المعلم', 'مستوى الطلاب حسب المادة-تجميعي', 'متابعة رصد الدرجات'],
+    results: ['نتائج طلاب المعلم', 'نتائج الطلاب حسب المادة', 'كشف درجات الطلاب', 'كشف الدرجات'],
     kindergarten: ['مهارات الروضة', 'رصد مهارات الروضة', 'إدخال نتائج المهارات للروضة'],
     exams: ['لجان الاختبارات', 'توزيع الطلاب على اللجان'],
     staff: ['التأخير والغياب', 'رصد تأخر المعلمين', 'التأخر والاستئذان', 'شؤون المعلمين'],
@@ -164,7 +164,11 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
       if (!menuCommand(entry.node)) frame.src = entry.url.href;
       results.replaceChildren(header, frame);
       if (menuCommand(entry.node) && !submitMenuLink(entry, frame.name)) frame.src = entry.url.href;
-      notify('success', 'أُرسل طلب فتح صفحة الخدمة داخل اللوحة.');
+      const openOriginal = element('a', 'فتح الصفحة الأصلية في تبويب جديد', {
+        href: entry.url.href, target: '_blank', rel: 'noopener noreferrer',
+      });
+      header.append(openOriginal);
+      notify('warning', 'أُرسل طلب فتح الخدمة. إذا ظهر طلب تسجيل الدخول أو بقي الإطار فارغًا، استخدم رابط الصفحة الأصلية.');
       results.scrollIntoView({ block: 'nearest' });
     } catch (error) {
       notify('error', error.message || 'تعذّر فتح الخدمة من قائمة نور.');
@@ -303,6 +307,9 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
     results.hidden = false;
     const header = element('div', null, { class: 'result-head tool-header' });
     const table = element('table');
+    table.addEventListener('taqareeri-print-failed', () => {
+      if (activeReport === table) notify('error', 'تعذّر فتح معاينة الطباعة. أعد المحاولة من زر الطباعة.');
+    });
     const body = table.createTBody();
     const settings = element('div', null, { class: 'report-settings' });
     function selectField(label) {
@@ -447,14 +454,8 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
           const image = doc.createElement('img');
           image.alt = 'وزارة التعليم';
           image.style.cssText = 'display:block;height:14mm;margin:0 auto 2mm';
-          image.src = chrome.runtime.getURL(logoPath);
+          image.setAttribute('data-ministry-logo', '');
           heading.prepend(image);
-          return image.decode().catch(() => {
-            image.remove();
-            const fallback = doc.createElement('div');
-            fallback.textContent = 'وزارة التعليم';
-            heading.prepend(fallback);
-          });
         }
       })) {
         notify('warning', 'اسمح بفتح نافذة الطباعة في Chrome.');
@@ -475,15 +476,15 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
   const student = /^(?:اسم الطالب(?: الكامل)?|اسم الطالبه|الطالب|الطالبه)$/;
   const grade = /^(?:اسم |رقم )?الصف$/;
   const section = /^(?:اسم |رقم )?(?:الفصل|الشعبه)$/;
-  const course = /^(?:اسم )?(?:الماده|المقرر)$/;
+  const course = /^(?:اسم )?(?:الماده|الماده الدراسيه|المقرر|المقرر الدراسي)$/;
   const phone = /(?:جوال|هاتف|اتصال).*(?:ولي الامر)|(?:ولي الامر).*(?:جوال|هاتف|اتصال)/;
-  const score = /^(?:الدرجه|درجه الطالب|درجه الاختبار|الدرجه النهائيه|المجموع|النسبه(?: المئويه)?)$/;
+  const score = /^(?:الدرجه|درجه الطالب|درجه الاختبار|الدرجه النهائيه|درجه نهائيه|الدرجه الكليه|مجموع الدرجات|المجموع(?: الكلي| النهائي)?|النسبه(?: المئويه)?)$/;
   const skill = /^(?:اسم )?المهاره$/;
   const level = /^(?:مستوي الاتقان|مستوى الاتقان|مستوي الطالب|مستوى الطالب|التقدير|حاله الرصد|حال[هة] المهاره)$/;
   const reportLabels = [student, grade, section, course, phone, score, skill, level,
     /^(?:التاريخ|تاريخ الغياب|حاله الغياب|نوع الغياب|حاله الحضور)$/];
 
-  function reportTables(documents = sourceDocuments()) {
+  function reportTables(documents = sourceDocuments(), readGradeInputs = false) {
     return documents.flatMap(doc => Array.from(doc.querySelectorAll('table'), table => {
       if (!table.getClientRects().length || table.querySelector('table')) return null;
       const visible = Array.from(table.rows).filter(row => row.getClientRects().length);
@@ -498,7 +499,11 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
       if (headings.length < 2 || headings.some(label => !label)) return null;
       const rows = visible.slice(header + 1).filter(row => row.cells.length === headings.length
         && !row.querySelector('th[scope=col]') && !Array.from(row.cells).some(cell => cell.colSpan !== 1))
-        .map(row => Array.from(row.cells, cell => clean(cell.innerText))).filter(row => row.some(Boolean));
+        .map(row => Array.from(row.cells, cell => {
+          if (!readGradeInputs) return clean(cell.innerText);
+          const input = cell.querySelector('input[type="text"], input[type="number"], input:not([type]), textarea');
+          return clean(input ? input.value : cell.innerText);
+        })).filter(row => row.some(Boolean));
       return rows.length ? { headings, rows } : null;
     }).filter(Boolean));
   }
@@ -638,7 +643,7 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
     if (native || !allowLabel) return native;
     const matches = controls.filter(control => {
       const text = key(control.value || control.getAttribute('aria-label') || control.alt || control.textContent || control.title);
-      return /^(?:عرض|عرض التقرير)$/u.test(text) && (control.form || control.closest('form'));
+      return /^(?:عرض|عرض التقرير|عرض النتائج|بحث)$/u.test(text) && (control.form || control.closest('form'));
     });
     return matches.length === 1 ? matches[0] : null;
   }
@@ -775,7 +780,7 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
           if (exportError && attemptedExports >= 3) throw Error(exportError);
           continue;
         }
-        const view = reportViewControl(doc, Boolean(supported));
+        const view = reportViewControl(doc, Boolean(supported) || id === 'results');
         if (!view) continue;
         const form = view.form || view.closest('form');
         const filters = [...form?.querySelectorAll('select') ?? []].filter(select =>
@@ -912,7 +917,7 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
     const { rows, partial, coverage, indices: [subjectIndex, groupIndex, scoreIndex] } = await reportFromNoor('results', [course, section, score]);
     const summaries = new Map();
     for (const row of rows) {
-      const text = key(row[scoreIndex]).replace('٫', '.').replace(/[%٪]\s*$/, '');
+      const text = key(row[scoreIndex]).replace(/[٫,]/g, '.').replace(/[%٪]\s*$/, '').trim();
       const result = /^\d+(?:[.]\d+)?$/.test(text) ? Number(text) : NaN;
       if (!Number.isFinite(result) || !row[subjectIndex] || !row[groupIndex]) continue;
       const label = JSON.stringify([key(row[subjectIndex]), key(row[groupIndex])]);
@@ -923,9 +928,59 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
       item[5] = Math.max(item[5], result);
       summaries.set(label, item);
     }
+    if (!summaries.size) throw new NoorActionRequired('ظهر كشف النتائج، لكن لم أجد درجات رقمية مرتبطة بمقرر وفصل. اختر كشف درجات تفصيليًا في نور.');
     show('مقارنة درجات الفصول', ['المقرر', 'الفصل', 'الدرجات المقروءة', 'المتوسط', 'الأدنى', 'الأعلى'],
       [...summaries.values()].map(([subject, classroom, count, sum, min, max]) => [subject, classroom, count, (sum / count).toFixed(2), min, max]),
       coverage || 'الحساب من الدرجات الرقمية الظاهرة في عمود التقرير.', partial ? 'warning' : 'success');
+  }
+
+  function missingGrades() {
+    const studentHeading = /^(?:الاسم|اسم الطالب(?: الكامل)?|اسم الطالبه|الطالب|الطالبه)$/;
+    const tables = reportTables(sourceDocuments(), true).filter(table =>
+      table.headings.some(label => studentHeading.test(key(label))));
+    if (!tables.length) throw new NoorActionRequired('اعرض كشف الدرجات الرسمي في نور، ثم افتح تقاريري وأعد الفحص.');
+    const panel = element('div', null, { class: 'report-settings' });
+    const tableSelect = element('select', null, { 'aria-label': 'كشف الدرجات' });
+    tables.forEach((table, index) => tableSelect.append(element('option',
+      'كشف ' + (index + 1) + ' · ' + table.headings.slice(0, 5).join('، '), { value: String(index) })));
+    if (tables.length > 1) panel.append(tableSelect);
+    const columns = element('fieldset');
+    columns.append(element('legend', 'حدّد أعمدة الدرجات المطلوب فحصها'));
+    function selectColumns() {
+      columns.querySelectorAll('label').forEach(label => label.remove());
+      const table = tables[Number(tableSelect.value)];
+      table.headings.forEach((label, index) => {
+        if (studentHeading.test(key(label))) return;
+        const choice = element('label');
+        const input = element('input', null, { type: 'checkbox', value: String(index) });
+        input.checked = score.test(key(label));
+        choice.append(input, ' ' + label + ' ');
+        columns.append(choice);
+      });
+    }
+    tableSelect.addEventListener('change', selectColumns);
+    selectColumns();
+    panel.append(columns, button('عرض الدرجات غير المرصودة', local(() => {
+      const table = tables[Number(tableSelect.value)];
+      const nameIndex = table.headings.findIndex(label => studentHeading.test(key(label)));
+      const indices = [...columns.querySelectorAll('input:checked')].map(input => Number(input.value));
+      if (!indices.length) throw new NoorActionRequired('حدّد عمود درجات واحدًا على الأقل.');
+      const missing = table.rows.flatMap(row => {
+        const name = row[nameIndex];
+        if (!name || studentHeading.test(key(name)) || /^(?:المجموع|الاجمالي|المتوسط)$/.test(key(name))) return [];
+        return indices.filter(index => /^(?:|غير مرصود[هة]?|لم يرصد)$/.test(key(row[index])))
+          .map(index => [name, table.headings[index]]);
+      });
+      if (!missing.length) {
+        notify('success', 'لم تظهر خانات غير مرصودة في الأعمدة المحددة من الكشف المعروض.');
+        return;
+      }
+      show('كشف الدرجات غير المرصودة', ['الطالب', 'بند الدرجة'], missing,
+        'النتيجة تخص الصفوف المعروضة في كشف نور والأعمدة المحددة.');
+    })));
+    results.replaceChildren(panel);
+    results.hidden = false;
+    results.scrollIntoView({ block: 'nearest' });
   }
 
   async function analyzeSkills() {
@@ -1094,6 +1149,10 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
               if (!ext) throw Error('لم يصل ملف Excel من نور. تحقق من الفصل الدراسي.');
               const file = new File([blob], 'StudentGuidance.' + ext);
               if (mode === 'contacts') return globalThis.TaqareeriPlacementWorkbook(file, { contacts: true });
+              if (mode === 'placement') {
+                const result = await globalThis.TaqareeriPlacementWorkbook(file, { context: true });
+                return { ...result, term: clean(options.find(option => option.value === value)?.textContent) };
+              }
               if (mode !== 'download') return { students: await globalThis.TaqareeriPlacementWorkbook(file) };
               const url = URL.createObjectURL(file);
               element('a', null, { href: url, download: file.name }).click();
@@ -1123,6 +1182,7 @@ globalThis.TaqareeriNoorServices = ({ element, button, card, clean, key, dialog,
   }
 
   const grades = card('الدرجات والمهارات', '▤', 'grades', '');
+  grades.append(button('كشف الدرجات غير المرصودة', local(missingGrades)));
   grades.append(nativeButton('رصد الدرجات', 'grades'), nativeButton('رصد المهارات', 'skills'),
     button('جلب الفصول غير المرصودة مهاراتها', local(unrecordedSkills)),
     nativeButton('فتح صفحة متابعة رصد المهارات', 'missingSkills'), nativeButton('تقارير النتائج', 'results'),

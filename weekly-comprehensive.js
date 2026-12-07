@@ -91,7 +91,7 @@ globalThis.TaqareeriComprehensive = shadow => {
 
   function lessonFacts(day) {
     if (day.holiday || day.empty || day.error) return [];
-    return day.periods.flatMap((lesson, index) => lesson ? [{ ...lesson, href: day.links?.[index] }] : []);
+    return day.periods.flatMap((lesson, index) => lesson ? [{ ...lesson, href: day.links?.[index], period: index + 1 }] : []);
   }
 
   function summarize(lessons, details) {
@@ -215,6 +215,13 @@ globalThis.TaqareeriComprehensive = shadow => {
       cell(row, unknown.prepared + unknown.unprepared);
       cell(row, unknown.prepared);
       cell(row, unknown.unprepared);
+      const review = section(target, 'تفاصيل الحصص التي تعذّر تحديد مادتها', 'subjects');
+      addHead(review.tHead.insertRow(), ['المعلّم', 'التاريخ', 'الحصة', 'الفصل']);
+      for (const lesson of lessons) {
+        if (lesson.subject?.trim()) continue;
+        const entry = review.tBodies[0].insertRow();
+        for (const value of [lesson.teacher, lesson.date, lesson.period, lesson.classroom]) cell(entry, value || '—');
+      }
     }
   }
 
@@ -283,8 +290,32 @@ globalThis.TaqareeriComprehensive = shadow => {
   }
 
   function render({ rows, details, sources, dates, dayNames, week, term, schoolName, target, counts }) {
+    const subjectKey = value => String(value ?? '').normalize('NFKC').replace(/[أإآ]/g, 'ا')
+      .replace(/[\u064b-\u065f\u0640]/g, '').replace(/\s+/g, ' ').trim();
+    const knownNames = new Map();
+    for (const row of rows) for (const day of row.days) {
+      for (const lesson of lessonFacts(day)) {
+        const name = subjectKey(lesson.subject);
+        if (name) knownNames.set(name, lesson.subject);
+      }
+    }
+    rows = rows.map(row => ({
+      ...row,
+      days: row.days.map(day => ({
+        ...day,
+        periods: day.periods.map(lesson => {
+          if (!lesson || lesson.subject?.trim()) return lesson;
+          const calendarName = subjectKey(lesson.calendarSubject);
+          const title = subjectKey(lesson.title);
+          const subject = calendarName !== title ? knownNames.get(calendarName) : undefined;
+          if (!subject) return lesson;
+          return subject === 'نشاط' ? { ...lesson, subject, state: 'prepared' } : { ...lesson, subject };
+        }),
+      })),
+    }));
     const days = summarizeDays(rows, dates, details);
-    const lessons = rows.flatMap(row => row.days.flatMap(lessonFacts));
+    const lessons = rows.flatMap(row => row.days.flatMap((day, dayIndex) =>
+      lessonFacts(day).map(lesson => ({ ...lesson, teacher: row.name, date: dates[dayIndex] }))));
     const weekStats = {
       ...summarize(lessons, details),
       failures: days.reduce((sum, day) => sum + day.failures, 0),

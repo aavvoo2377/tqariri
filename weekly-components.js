@@ -17,7 +17,7 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     vocabulary: /^(?:المفردات|مفرداتالدرس|vocabulary|vocabularies)$/,
     objectives: /^(?:الاهداف(?:التعليميه|السلوكيه)?|اهداف(?:الدرس|التعلم)(?:التعليميه)?|هدفالدرس|نواتجالتعلم|(?:(?:lectureclass|lecture|lesson|learning)?(?:objectives?|goals?)|learningoutcomes?))$/,
     strategies: /^(?:الاستراتيجيات|استراتيجياتالتدريس|(?:teaching|lesson|lectureclass)?strateg(?:y|ys|ies))$/,
-    resources: /^(?:الوسايل(?:التعليميه)?|(?:teaching|learning)?(?:resources|aids)|teachingtools)$/,
+    resources: /^(?:الوسايل(?:التعليميه)?|(?:teaching|learning|educational)(?:resources|aids|tools|media)(?:ids?)?|resources|aids)$/,
     thinking: /^(?:مهاراتالتفكير|thinkingskills?)$/,
     closure: /^(?:اغلاقالدرس|الخاتمه|(?:lesson)?closure)$/,
     instructions: /^(?:التعليمات|تعليماتالدرس|(?:lesson)?instructions)$/,
@@ -28,6 +28,7 @@ globalThis.TaqareeriWeeklyComponents = (() => {
   };
 
   const indexedResource = /^LectureClassLearningResources\[(\d+)\]\.(ActivityId(?:_Enc)?|ActivityType)$/i;
+  const indexedTeachingTool = /^(?:lectureclass|lesson)?(?:teachingtools|teachingaids|educationalaids)\[\d+\](?:\.(?:(?:teachingtool|tool|aid)?id(?:_enc)?|name|title|text))?$/i;
   const indexedObjective = /^(?:(?:lectureclass|lesson|learning)?(?:objectives|goals)|learningoutcomes)\[\d+\](?:\.(?:text|name|title|description|goaltext|objectivetext))?$/i;
   const emptyText = /^(?:لا يوجد(?: .{1,35})?|لا توجد(?: .{1,35})?|لم يضف(?: .{1,35})?|لم تتم اضافه(?: .{1,35})?|اختر(?: .{1,35})?|اختيار(?: .{1,35})?|no (?:items|data|records))\.?$/i;
   const normalText = value => String(value ?? '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
@@ -36,6 +37,7 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     const raw = String(value ?? '').normalize('NFKD').toLowerCase().replace(/\p{M}|[ـ\s:_-]/gu, '')
       .replace(/ة/g, 'ه').replace(/ى/g, 'ي');
     const text = raw.replace(/^(?:lessoncomponent|lecturecomponent)(?=[a-z])/, '').replace(/(?:count|items|list|div|container|panel|text)$/, '');
+    if (indexedTeachingTool.test(raw) || patterns.resources.test(text.replace(/^(?:lectureclass|lesson)/, ''))) return 'resources';
     return nativeFields[raw] ?? Object.keys(patterns).find(field => patterns[field].test(text));
   }
 
@@ -206,16 +208,19 @@ globalThis.TaqareeriWeeklyComponents = (() => {
       const hasValue = [...panel.querySelectorAll('textarea, input[type="text"], [contenteditable="true"]')]
         .some(input => contentPresent(input.value ?? input.textContent));
       const panelText = normalText(panel.textContent);
+      const resourceMedia = 'img[src], video[src], audio[src]';
       if (emptyText.test(panelText)) {
         record(field, 0);
       } else if (records.length) {
-        record(field, [...records].filter(item => contentPresent(item.textContent) && !key(item.textContent)).length);
-      } else if (hasValue || ((labelled || panel.matches('dd, [data-component-value]')) && contentPresent(panelText))) {
+        record(field, [...records].filter(item => (contentPresent(item.textContent) && !key(item.textContent))
+          || (field === 'resources' && item.querySelector(resourceMedia))).length);
+      } else if (hasValue || (field === 'resources' && panel.querySelector(resourceMedia))
+        || ((labelled || panel.matches('dd, [data-component-value]')) && contentPresent(panelText))) {
         record(field, 1);
       }
     }
     const controls = 'textarea[name], textarea[id], input[name], input[id], select[name], select[id]';
-    const panels = '[id*="goal" i], [id*="objective" i], [id*="strateg" i], [id*="teachingtool" i], [id*="enrichment" i]';
+    const panels = '[id*="goal" i], [id*="objective" i], [id*="strateg" i], [id*="teachingtool" i], [id*="teachingaid" i], [id*="educationalaid" i], [id*="enrichment" i]';
     for (const node of root.querySelectorAll('[data-component], [data-component-name], [data-component-value][id], [data-objective-text], ' + panels + ', ' + controls)) {
       const objective = indexedObjective.test(node.name ?? '') || node.hasAttribute('data-objective-text');
       const field = objective ? 'objectives' : key(node.dataset.component) || key(node.dataset.componentName) || key(node.name) || key(node.id);
@@ -271,7 +276,13 @@ globalThis.TaqareeriWeeklyComponents = (() => {
       if (!obj || typeof obj !== 'object' || depth > 3) return;
       for (const [name, item] of Object.entries(obj)) {
         const field = key(name);
-        if (field && Array.isArray(item)) counts[field] = item.length;
+        if (field === 'resources' && Array.isArray(item)) {
+          const present = item.filter(entry => entry && (typeof entry === 'object'
+            ? Object.entries(entry).some(([name, value]) => /(?:id|name|title|text|url|description)$/i.test(name)
+              && (typeof value === 'string' || typeof value === 'number') && contentPresent(value))
+            : contentPresent(entry))).length;
+          counts[field] = Math.max(counts[field] ?? 0, present);
+        } else if (field && Array.isArray(item)) counts[field] = item.length;
         else if (field && Number.isSafeInteger(item) && item >= 0) counts[field] = item;
         else if (field && typeof item === 'boolean') counts[field] = Number(item);
         else if (field && typeof item === 'string' && !detailLists.has(field)) counts[field] = Number(contentPresent(item));

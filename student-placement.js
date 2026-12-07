@@ -1,4 +1,4 @@
-globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
+globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool, currentSchoolName) => {
   const dialog = document.createElement('dialog');
   dialog.dir = 'rtl';
   dialog.setAttribute('aria-labelledby', 'placement-title');
@@ -32,6 +32,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
       <section id="placement-confirmation" class="placement-confirmation" aria-labelledby="placement-confirm-title" hidden>
         <h2 id="placement-confirm-title">تأكيد توزيع الطلاب</h2>
         <p id="placement-confirm-summary"></p>
+        <p id="placement-confirm-schools"></p>
         <div class="toolbar">
           <button id="placement-confirm" class="primary" type="button">تأكيد التسكين</button>
           <button id="placement-back" type="button">رجوع للربط</button>
@@ -86,6 +87,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
   let reading = false;
   let fromNoor = false;
   let sourceSchool = '';
+  let guidanceContext = null;
   let publishedLink = '';
 
   function updateLink() {
@@ -178,6 +180,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
 
   async function refresh() {
     const scope = currentSchool();
+    const accessMessage = globalThis.TaqareeriSchool.schoolAccessMessage;
     refreshing = true;
     get('status').textContent = 'جاري قراءة جميع صفحات الفصول في مدرستي…';
     render();
@@ -190,11 +193,13 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
       const available = new Set(classes.map(room => room.url.href));
       for (const [group, href] of mappings) if (!available.has(href)) mappings.delete(group);
       get('status').textContent = incomplete
-        ? 'تعذّر استكمال قراءة الفصول. افتح إدارة الفصول في مدرستي ثم حدّث القائمة.'
+        ? accessMessage
         : `تم جلب ${classes.length} فصلًا من مدرستي.`;
-    } catch {
+    } catch (error) {
       incomplete = true;
-      get('status').textContent = 'تعذّر جلب فصول مدرستي. أعد المحاولة من صفحة إدارة الفصول.';
+      get('status').textContent = scope !== currentSchool() ? error.message
+        : error.name === 'TimeoutError' ? 'انتهت مهلة قراءة فصول مدرستي. أعد المحاولة.'
+        : accessMessage;
     } finally {
       refreshing = false;
       render();
@@ -223,9 +228,11 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
     get('status').textContent = direct ? 'جاري جلب كشف الطلاب من تبويب نور…' : 'جاري قراءة ملف نور…';
     render();
     try {
-      const students = await load();
+      const incoming = await load();
+      const students = incoming.students;
       if (generation !== fileGeneration) return;
       if (direct && scope !== currentSchool()) throw Error('تغيّرت المدرسة في مدرستي أثناء الجلب. أعد الربط من لوحة المدرسة المطلوبة.');
+      guidanceContext = incoming;
       const seen = new Map();
       const names = new Map();
       const gradeNames = new Map([['0730', 'أول متوسط'], ['0830', 'ثاني متوسط'], ['0930', 'ثالث متوسط']]);
@@ -292,13 +299,13 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
       }
       term.hidden = true;
       term.replaceChildren();
-      return result.students;
+      return result;
     }, true);
   }
 
   get('file').addEventListener('change', event => {
     const file = event.target.files[0];
-    if (file) void readStudents(() => globalThis.TaqareeriPlacementWorkbook(file), false);
+    if (file) void readStudents(() => globalThis.TaqareeriPlacementWorkbook(file, { context: true }), false);
   });
   get('pull').addEventListener('click', () => { void pullFromNoor(); });
   get('term').addEventListener('change', () => { if (get('term').value) void pullFromNoor(); });
@@ -334,6 +341,16 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool) => {
     const total = jobs.reduce((sum, job) => sum + job.students.length, 0);
     if (!jobs.length) return;
     pending = jobs;
+    const noorName = guidanceContext?.schoolName;
+    const madrasatiName = currentSchoolName?.(currentSchool());
+    const sameName = noorName && madrasatiName &&
+      globalThis.TaqareeriPlacementPlatform.normalizeName(noorName) === globalThis.TaqareeriPlacementPlatform.normalizeName(madrasatiName);
+    get('confirm-schools').textContent = [
+      `مدرسة ملف نور: ${noorName || 'غير ظاهرة في الملف'}`,
+      `المدرسة المستهدفة في مدرستي: ${madrasatiName || 'راجع اسم المدرسة في لوحة مدرستي'}`,
+      guidanceContext?.term && `الفصل الدراسي: ${guidanceContext.term}`,
+      !sameName && 'لم تتأكد مطابقة اسمي المدرستين تلقائيًا. راجع المدرسة المستهدفة قبل التأكيد.',
+    ].filter(Boolean).join(' · ');
     get('confirm-summary').textContent = `سيُطبّق توزيع ${fromNoor ? 'كشف' : 'ملف'} نور على ${total} طالبًا في ${jobs.length} فصلًا مرتبطًا، ويشمل نقل الطلاب المسكّنين في فصول مختلفة.`;
     render();
     get('back').focus();
