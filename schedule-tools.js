@@ -6,13 +6,14 @@ globalThis.TaqareeriScheduleTools = (ui, school, dataCheck) => {
   const roomKey = row => row.roomId || key(row.room);
   const special = /^(?:انتظار|منتظر|مناوبة|الراحة|الفسحة|استراحة)(?:\s|$)/;
 
-  function exportButtons(panel, title, getData) {
-    for (const label of ['حفظ PDF', 'تنزيل Excel ‎(CSV)']) {
+  function exportButtons(panel, title, getData, excelWidths) {
+    for (const label of ['حفظ PDF', excelWidths ? 'تنزيل Excel' : 'تنزيل Excel ‎(CSV)']) {
       panel.controls.append(ui.button(label, () => {
         const { columns, rows, note, printContent, printStyles } = getData();
         if (!rows.length) { panel.status.textContent = 'لا توجد نتائج جاهزة للتصدير.'; return; }
         try {
           if (label === 'حفظ PDF') ui.pdf(title, printContent ? printContent() : ui.table(columns, rows), note, printStyles);
+          else if (excelWidths) globalThis.TaqareeriReportWorkbook.download(title, [{ label: 'الإسنادات', rows }], columns, excelWidths, 'A');
           else ui.downloadCsv(title, columns, rows);
         } catch (error) { panel.status.textContent = error.message; }
       }));
@@ -63,8 +64,8 @@ globalThis.TaqareeriScheduleTools = (ui, school, dataCheck) => {
         signal.throwIfAborted();
         const { index, teacherId } = pending[cursor++];
         try {
-          const subjects = new Set((await readTeacherAssignments(teacherId, id, signal)).map(course => course.subject));
-          if (subjects.size) results.set(index, subjects);
+          const courses = await readTeacherAssignments(teacherId, id, signal);
+          if (courses.length) results.set(index, courses);
         } catch {
           signal.throwIfAborted();
         }
@@ -100,7 +101,33 @@ globalThis.TaqareeriScheduleTools = (ui, school, dataCheck) => {
     };
   }
 
-  async function verifyAssignments(unmatched, schedule, teachers, assigned, signal, update) {
+  const roomText = value => key(value).replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15))
+    .replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]/gu, '');
+  const shortRoom = name => name.split(/\s+[-–—]\s+/).at(-1).trim();
+
+  function assignmentRooms(schedule) {
+    const aliases = new Map();
+    for (const name of schedule.rooms) {
+      for (const alias of new Set([roomText(name), roomText(shortRoom(name)), roomText(name.split(/\s*[-–—]\s*/).at(-1))])) {
+        if (!alias) continue;
+        if (!aliases.has(alias)) aliases.set(alias, new Set());
+        aliases.get(alias).add(name);
+      }
+    }
+    const namesById = new Map(schedule.grids.filter(grid => grid.classroomId).map(grid => [String(grid.classroomId), grid.name]));
+    return {
+      find(name, id) {
+        const names = aliases.get(roomText(name));
+        return namesById.get(String(id)) ?? (names?.size === 1 ? names.values().next().value : null);
+      },
+      label(name) {
+        const short = shortRoom(name);
+        return aliases.get(roomText(short))?.size > 1 ? name : short;
+      },
+    };
+  }
+
+  async function verifyAssignments(unmatched, schedule, teachers, assigned, rooms, signal, update) {
     const missing = teachers.map((_, index) => index).filter(index => !assigned.has(index));
     const selected = unmatched.length ? teachers.map((_, index) => index) : missing;
     const recovered = new Map();
@@ -122,25 +149,13 @@ globalThis.TaqareeriScheduleTools = (ui, school, dataCheck) => {
         || (days.length === dates.length && days.every(day => day.empty && !day.periods.some(Boolean))));
       inspected.set(selected[position], { lessons, emptyWeek, schoolNames: days.map(day => day.schoolName).filter(Boolean) });
     }
-    const roomText = value => key(value).replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15))
-      .replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]/gu, '');
-    const aliases = new Map();
-    for (const name of schedule.rooms) {
-      for (const alias of new Set([roomText(name), roomText(name.split(/\s*[-–—]\s*/).at(-1))])) {
-        if (!alias) continue;
-        if (!aliases.has(alias)) aliases.set(alias, new Set());
-        aliases.get(alias).add(name);
-      }
-    }
-    const namesById = new Map(schedule.grids.filter(grid => grid.classroomId).map(grid => [String(grid.classroomId), grid.name]));
     const pending = new Map(unmatched.map(row => [tuple(row.room, row.day, row.slot), row]));
     const candidates = new Map();
     rows.forEach((teacher, index) => teacher.days.forEach((day, dayIndex) => {
       if (!day || day.error) return;
       day.periods.forEach((lesson, slot) => {
         if (!lesson?.classroom) return;
-        const names = aliases.get(roomText(lesson.classroom));
-        const room = namesById.get(String(lesson.classroomId)) ?? (names?.size === 1 ? names.values().next().value : null);
+        const room = rooms.find(lesson.classroom, lesson.classroomId);
         if (!room) return;
         const item = pending.get(tuple(room, dayIndex, slot));
         if (!item || (item.roomId && lesson.classroomId && String(item.roomId) !== String(lesson.classroomId))) return;
@@ -156,27 +171,69 @@ globalThis.TaqareeriScheduleTools = (ui, school, dataCheck) => {
 
   function assignments() {
     const panel = ui.panel(titles.assignments);
+    panel.dialog.classList.add('assignment-dialog');
     const search = ui.field(panel.controls, 'بحث بالمعلم أو المقرر', 'input', { type: 'search' });
     const schoolField = ui.field(panel.controls, 'اسم المدرسة في التقرير', 'input', { type: 'text', maxlength: 150 });
-    const columns = ['المعلم', 'المواد التي يدرّسها'];
+    const columns = ['المعلم', 'المواد التي يدرّسها', 'الفصول'];
     const unassigned = 'لا توجد حصص مسندة للمعلم في الجدول';
     let list = [];
     let shown = [];
     let printedSchoolId;
     let coveragePartial = false;
-    function materials({ subjects, state }) {
-      if (subjects.length) return subjects.join('\n');
-      return state === unassigned ? ui.element('strong', state, { class: 'admin-assignment-empty' }) : state;
+    function courses(entry) {
+      return entry.subjects.length ? entry.subjects : [{ subject: entry.state, rooms: ['—'] }];
+    }
+    function assignmentTable(forPrint) {
+      const table = ui.table(forPrint ? ['م', ...columns] : [...columns, 'الإجراء'], []);
+      if (!forPrint) table.className = 'admin-assignment-table';
+      table.tBodies[0].remove();
+      shown.forEach((entry, index) => {
+        const group = table.createTBody();
+        const assignments = courses(entry);
+        const rowCount = assignments.reduce((count, course) => count + course.rooms.length, 0);
+        for (const { subject, rooms } of assignments) {
+          for (const [position, room] of rooms.entries()) {
+            const first = !group.rows.length;
+            const row = group.insertRow();
+            if (first) {
+              if (forPrint) {
+                const number = row.insertCell();
+                number.className = 'assignment-number';
+                number.textContent = index + 1;
+                number.rowSpan = rowCount;
+              }
+              const name = ui.element('th', entry.teacher.name, { scope: 'rowgroup', class: 'assignment-teacher' });
+              name.rowSpan = rowCount;
+              row.append(name);
+            }
+            if (!position) {
+              const cell = row.insertCell();
+              cell.className = 'assignment-subject';
+              cell.rowSpan = rooms.length;
+              if (subject === unassigned) cell.append(ui.element('strong', subject, { class: 'admin-assignment-empty' }));
+              else cell.textContent = subject;
+            }
+            const classroom = row.insertCell();
+            classroom.className = 'assignment-class';
+            classroom.textContent = room;
+            if (first && !forPrint) {
+              const action = row.insertCell();
+              action.className = 'assignment-action';
+              action.rowSpan = rowCount;
+              const link = assignmentLink(entry.teacher, entry.id);
+              if (link) action.append(link);
+              else action.textContent = '—';
+            }
+          }
+        }
+      });
+      return table;
     }
     function render() {
       const query = teacherNameKey(search.value);
       shown = list.filter(({ teacher, subjects, state }) =>
-        teacherNameKey([teacher.name, ...(subjects.length ? subjects : [state])].join(' ')).includes(query));
-      const content = shown.length ? ui.table([...columns, 'الإجراء'],
-        shown.map(row => [row.teacher.name, materials(row), assignmentLink(row.teacher, row.id)]))
-        : ui.element('p', 'لا توجد نتائج مطابقة.');
-      if (shown.length) content.classList.add('admin-assignment-table');
-      panel.results.replaceChildren(content);
+        teacherNameKey([teacher.name, ...subjects.map(course => course.subject), state].join(' ')).includes(query));
+      panel.results.replaceChildren(shown.length ? assignmentTable(false) : ui.element('p', 'لا توجد نتائج مطابقة.'));
     }
     function printReport() {
       const report = ui.element('section', null, { class: 'assignment-print' });
@@ -190,71 +247,62 @@ globalThis.TaqareeriScheduleTools = (ui, school, dataCheck) => {
       report.append(heading);
       if (coveragePartial) report.append(ui.element('p', 'تغطية القراءة جزئية. راجع الحالات المبيّنة في الجدول.', { class: 'assignment-coverage' }));
 
-      const table = ui.table(['م', ...columns], []);
-      table.tBodies[0].remove();
-      shown.forEach((entry, index) => {
-        const group = table.createTBody();
-        const values = entry.subjects.length ? entry.subjects : [materials(entry)];
-        for (const [position, value] of values.entries()) {
-          const row = group.insertRow();
-          if (!position) {
-            const number = row.insertCell();
-            number.textContent = index + 1;
-            number.rowSpan = values.length;
-            const name = ui.element('th', entry.teacher.name, { scope: 'rowgroup' });
-            name.rowSpan = values.length;
-            row.append(name);
-          }
-          const cell = row.insertCell();
-          cell.className = 'assignment-subject';
-          if (typeof value === 'string') cell.textContent = value;
-          else cell.append(value);
-        }
-      });
-      report.append(table);
+      report.append(assignmentTable(true));
       return report;
     }
     panel.controls.prepend(ui.button('قراءة المعلمين والمقررات', () => panel.run(async (signal, update) => {
       const id = ui.schoolScope();
       const roster = await school.loadTeachers(signal);
       const schedule = await classSchedule(signal, update);
+      const rooms = assignmentRooms(schedule);
       const match = teacherMatcher(roster.teachers);
       const unmatched = [];
       const assigned = new Map();
-      function add(row, index) {
-        if (!assigned.has(index)) assigned.set(index, new Set());
-        assigned.get(index).add(row.subject);
+      function add(index, subject, room, roomId) {
+        if (!assigned.has(index)) assigned.set(index, new Map());
+        const subjects = assigned.get(index);
+        const subjectKey = key(subject);
+        if (!subjects.has(subjectKey)) subjects.set(subjectKey, { subject, rooms: new Map() });
+        const classroom = rooms.find(room, roomId) || room?.trim();
+        if (classroom) subjects.get(subjectKey).rooms.set(roomText(classroom), rooms.label(classroom));
       }
       for (const row of schedule.rows) {
         const index = match(row.teacher);
         if (index < 0) unmatched.push(row);
-        else add(row, index);
+        else add(index, row.subject, row.room, row.roomId);
       }
       let recovered = new Map();
       let inspected = new Map();
       try {
-        ({ recovered, inspected } = await verifyAssignments(unmatched, schedule, roster.teachers, assigned, signal, update));
+        ({ recovered, inspected } = await verifyAssignments(unmatched, schedule, roster.teachers, assigned, rooms, signal, update));
       } catch {
         signal.throwIfAborted();
       }
       if (ui.schoolScope() !== id) throw Error('تغيّرت المدرسة أثناء القراءة.');
       const initiallyAssigned = new Set(assigned.keys());
-      for (const [row, index] of recovered) add(row, index);
+      for (const [row, index] of recovered) add(index, row.subject, row.room, row.roomId);
       for (const [index, { lessons }] of inspected) {
-        if (initiallyAssigned.has(index)) continue;
-        for (const lesson of lessons) if (lesson.subject) add(lesson, index);
+        for (const lesson of lessons) {
+          if (!lesson.subject || (initiallyAssigned.has(index) && !assigned.get(index).has(key(lesson.subject)))) continue;
+          add(index, lesson.subject, lesson.classroom, lesson.classroomId);
+        }
       }
       const official = await supplementAssignments(roster.teachers, id, assigned, inspected, signal, update);
       signal.throwIfAborted();
       if (ui.schoolScope() !== id) throw Error('تغيّرت المدرسة أثناء القراءة.');
-      for (const [index, subjects] of official) {
-        const known = new Set([...(assigned.get(index) ?? [])].map(key));
-        for (const subject of subjects) if (!known.has(key(subject))) add({ subject }, index);
+      for (const [index, courses] of official) {
+        for (const { subject, classrooms } of courses) {
+          for (const room of classrooms) add(index, subject, room.name, room.classroomId);
+        }
       }
       const remaining = unmatched.length - recovered.size;
       let unknown = 0;
       list = roster.teachers.map((teacher, index) => {
-        const subjects = [...assigned.get(index) ?? []].sort((a, b) => a.localeCompare(b, 'ar'));
+        const subjects = [...assigned.get(index)?.values() ?? []]
+          .sort((a, b) => a.subject.localeCompare(b.subject, 'ar'))
+          .map(({ subject, rooms }) => ({
+            subject, rooms: rooms.size ? [...rooms.values()].sort((a, b) => a.localeCompare(b, 'ar', { numeric: true })) : ['غير متاح'],
+          }));
         const verification = inspected.get(index);
         let state = '';
         if (!subjects.length) {
@@ -283,7 +331,8 @@ globalThis.TaqareeriScheduleTools = (ui, school, dataCheck) => {
     }), true));
     search.addEventListener('input', render);
     exportButtons(panel, titles.assignments, () => ({
-      columns, rows: shown.map(({ teacher, subjects, state }) => [teacher.name, subjects.join('، ') || state]),
+      columns, rows: shown.flatMap(entry => courses(entry).flatMap(({ subject, rooms }) =>
+        rooms.map(room => [entry.teacher.name, subject, room]))),
       printContent: printReport,
       printStyles: `
         @page { size: A4 portrait; margin: 13mm 14mm; }
@@ -299,12 +348,17 @@ globalThis.TaqareeriScheduleTools = (ui, school, dataCheck) => {
         .assignment-print thead th { text-align: center; background: #e8eff2; color: #153846; font-weight: 700; font-size: 9.5pt; }
         .assignment-print thead th:first-child { width: 9%; }
         .assignment-print thead th:nth-child(2) { width: 37%; }
+        .assignment-print thead th:nth-child(4) { width: 20%; }
         .assignment-print tbody { break-inside: avoid; }
-        .assignment-print tbody th, .assignment-print tbody td:first-child:not(.assignment-subject) { background: #f4f7f8; print-color-adjust: exact; }
+        .assignment-print tbody:nth-of-type(4n+1) { --assignment-background: #eaf4ef; }
+        .assignment-print tbody:nth-of-type(4n+2) { --assignment-background: #edf3fa; }
+        .assignment-print tbody:nth-of-type(4n+3) { --assignment-background: #faf3e5; }
+        .assignment-print tbody:nth-of-type(4n+4) { --assignment-background: #f4eef8; }
+        .assignment-print tbody :is(th, td) { background: var(--assignment-background); print-color-adjust: exact; }
         .assignment-print tbody td { text-align: center; }
         .assignment-print .admin-assignment-empty { color: #a12d23; print-color-adjust: exact; }
       `,
-    }));
+    }), [40, 45, 28]);
     return panel.open;
   }
 

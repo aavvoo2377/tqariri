@@ -51,6 +51,35 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     .dashboard-card { break-inside: avoid; box-shadow: none; padding: 8pt; }
     .dashboard-gauge { width: 55pt; }
   `;
+  const engagementTableStyles = `
+    .engagement-class h2 { margin: 0; }
+    .engagement-table :is(th, td) { text-align: center; vertical-align: middle; }
+    .engagement-table :is(th, td):nth-child(2) { text-align: start; }
+    .engagement-table .row-number { width: 6%; }
+    .engagement-table th:nth-child(2) { width: 30%; }
+    .engagement-table th:nth-child(3) { width: 13%; }
+  `;
+  const engagementPrintStyles = engagementTableStyles + `
+    body > h1 { display: none; }
+    .engagement-print-heading { text-align: center; border-bottom: 1pt solid #548477; margin-bottom: 7pt; padding-bottom: 5pt; break-inside: avoid; break-after: avoid; }
+    .engagement-print-heading h1 { margin: 0 0 3pt; color: #17483f; }
+    .engagement-print-heading p { margin: 2pt 0; }
+    .engagement-print-heading img { display: block; width: 23mm; height: 18mm; object-fit: contain; margin: 0 auto 3pt; }
+    .engagement-class-title { display: flex; align-items: baseline; justify-content: space-between; gap: 6pt; margin: 0 0 5pt; break-after: avoid; }
+    .engagement-class-title h2 { font-size: 12pt; color: #17483f; }
+    .engagement-table :is(th, td) { padding: 2.5pt 3pt; font-size: 8.5pt; line-height: 1.3; white-space: normal; }
+    .engagement-table thead th { background: #dceee7; font-weight: 700; }
+    .engagement-table tbody tr:nth-child(even) td { background: #f3f8f6; print-color-adjust: exact; }
+    .engagement-report { width: 100%; max-width: 100%; min-width: 0; margin-inline: auto; overflow: visible; }
+    .engagement-report .engagement-table { width: 100%; min-width: 0; max-width: 100%; table-layout: fixed; }
+    .engagement-report .engagement-table th:nth-child(n+4) { width: 17%; }
+    .engagement-report :is(h1, h2, p, th, td) { overflow-wrap: anywhere; }
+    @media print {
+      html, body { width: auto; min-width: 0; max-width: none; margin: 0; padding: 0; }
+      .engagement-report { padding-inline: 2mm; }
+      .engagement-class + .engagement-class { break-before: page; }
+    }
+  `;
   const studentSheetStyles = `
     .student-sheet .sheet-entry { display: block; min-width: 0; min-height: 1.4em; }
     .student-sheet[data-period-exam][data-layout="squares"] .sheet-entry { display: grid; place-items: center; box-sizing: border-box;
@@ -134,6 +163,11 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     .school-service .sheet-grid { min-width: var(--sheet-screen-width); }
     .school-service [data-sheet-details] { flex-basis: 100%; }
     .school-service .metric { color: #154e45; background: #e7f4ee; border: 1px solid #cde3d8; }
+    ${engagementTableStyles}
+    #school-service-engagement .engagement-class + .engagement-class { margin-top: 14px; }
+    #school-service-engagement .engagement-class-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; padding: 8px 12px; background: #e4f0eb; color: #17483f; }
+    #school-service-engagement .engagement-class-title h2 { font-size: 1em; }
+    #school-service-engagement .engagement-table :is(th, td):nth-child(2) { text-align: start; }
     ${dashboardStyles}
     ${studentSheetStyles}
     #school-service-school-daily { width: min(1120px, calc(100vw - 28px)); background: #f2f7f5; }
@@ -299,9 +333,10 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
 
   async function engagement(signal, progress) {
     progress('قراءة إحصائيات الطلاب للفصل الدراسي…');
+    const schoolId = school.selectedSchoolId() || undefined;
     const [stats, roster] = await Promise.all([
       readStudentStatistics(signal, progress),
-      listStudents(AbortSignal.any([signal, AbortSignal.timeout(35000)]), school.selectedSchoolId() || undefined)
+      listStudents(AbortSignal.any([signal, AbortSignal.timeout(35000)]), schoolId)
         .catch(() => ({ records: [], incomplete: true })),
     ]);
     const classes = new Map();
@@ -310,14 +345,44 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
       classes.set(key, classes.has(key) ? '' : student.classroom);
     }
     const rows = stats.records.map(({ name, metrics }) => [name, classes.get(clean(name)) || unknown, ...metrics]);
+    return { groups: groupEngagement(rows), schoolId,
+      note: [stats.semester, stats.incomplete ? 'قُرئ جزء من صفحات الإحصائيات.' : '',
+        roster.incomplete || rows.some(row => row[1] === unknown) ? 'بعض الفصول لم تُربط بأسماء الطلاب.' : ''].filter(Boolean).join(' · ') };
+  }
+
+  const engagementOrder = new Intl.Collator('ar', { numeric: true });
+  const unmatchedClass = 'طلاب تعذّر تحديد فصلهم';
+  function groupEngagement(rows) {
+    const groups = new Map();
+    for (const row of rows) {
+      const classroom = row[1];
+      if (!groups.has(classroom)) groups.set(classroom, []);
+      groups.get(classroom).push(row);
+    }
+    const ordinal = name => {
+      const match = clean(name).match(/(?:^|الصف )(?:ال)?(اول|ثاني|ثالث|رابع|خامس|سادس)(?=\s|$)/);
+      return ['اول', 'ثاني', 'ثالث', 'رابع', 'خامس', 'سادس'].indexOf(match?.[1]) + 1 || 7;
+    };
+    const stage = name => {
+      const label = clean(name);
+      if (/ابتدا[ئي]/.test(label) || /\sب\s*\d/.test(label)) return 0;
+      if (label.includes('متوسط') || /\sم\s*\d/.test(label)) return 1;
+      if (label.includes('ثانو') || /\sث\s*\d/.test(label)) return 2;
+      return 3;
+    };
+    return [...groups].sort(([a], [b]) => Number(a === unknown) - Number(b === unknown) ||
+      stage(a) - stage(b) || ordinal(a) - ordinal(b) || engagementOrder.compare(a, b)).map(([classroom, students]) => ({
+      classroom, rows: students.sort((a, b) => engagementOrder.compare(a[0], b[0])),
+    }));
+  }
+
+  function engagementMetrics(rows) {
     const avg = index => {
       const values = rows.map(row => row[index]).filter(value => value !== unknown).map(value => parseInt(value, 10));
       return values.length ? `${Math.round(values.reduce((sum, value) => sum + value, 0) / values.length)}%` : unknown;
     };
-    return { rows, metrics: [['الطلاب المقروءون', rows.length], ['متوسط الواجبات المقروءة', avg(2)],
-      ['متوسط الاختبارات المقروءة', avg(3)], ['متوسط الأنشطة المقروءة', avg(4)]], note: [stats.semester,
-      stats.incomplete ? 'قُرئ جزء من صفحات الإحصائيات.' : '',
-      roster.incomplete ? 'بعض الفصول لم تُربط بأسماء الطلاب.' : ''].filter(Boolean).join(' · ') };
+    return [['الطلاب المقروءون', rows.length], ['متوسط الواجبات المقروءة', avg(2)],
+      ['متوسط الاختبارات المقروءة', avg(3)], ['متوسط الأنشطة المقروءة', avg(4)]];
   }
 
   function loginRate(log, records, complete, date) {
@@ -472,6 +537,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     const config = reports[key];
     const isSheet = key === 'sheets';
     const isDashboard = key === 'school-daily';
+    const isEngagement = key === 'engagement';
     const dialog = document.createElement('dialog');
     dialog.id = `school-service-${key}`;
     dialog.className = 'school-service';
@@ -483,7 +549,14 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
           ${config.dateLabel ? `<label>${config.dateLabel} <input type="date" data-date required></label>` : ''}
           <button type="button" data-load class="primary">${isSheet ? 'جلب الفصول' : isDashboard ? 'تحديث اللوحة' : 'جلب التقرير'}</button>
           <button type="button" data-stop hidden>إيقاف</button><button type="button" data-print disabled>طباعة أو حفظ PDF</button>
+          ${isEngagement ? '<button type="button" data-engagement-excel disabled>تنزيل Excel</button>' : ''}
         </div>
+        ${isEngagement ? `<div class="toolbar" data-engagement-options hidden>
+          <label>الفصل <select data-engagement-class></select></label>
+          <label>اتجاه الطباعة <select data-engagement-orientation><option value="portrait">عمودي</option><option value="landscape">أفقي</option></select></label>
+          <label>اسم المدرسة <input type="text" data-engagement-school maxlength="150"></label>
+          <label><input type="checkbox" data-engagement-logo> إظهار شعار وزارة التعليم</label>
+        </div>` : ''}
         ${isSheet ? `<div class="toolbar" data-sheet-options hidden>
           <label>الفصل <select data-class></select></label>
           <label>نوع الكشف <select data-template>${Object.keys(templates).map(label => `<option>${label}</option>`).join('')}</select></label>
@@ -522,6 +595,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
     let data;
     let roster;
     let sheetScope;
+    let engagementScope;
     let reportDate = school.localDate();
     const sheetLayouts = new Map([[trackingTemplate, 'squares']]);
     const sheetOrientations = new Map([[periodExamTemplate, 'portrait']]);
@@ -600,15 +674,18 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
         });
       });
     }
-    function draw(columns, rows, sheetOptions) {
+    function drawMetrics(values) {
       metrics.replaceChildren();
-      for (const [name, value] of data.metrics ?? []) {
+      for (const [name, value] of values) {
         const badge = document.createElement('span');
         badge.className = 'badge metric';
         badge.textContent = `${name} · ${value}`;
         metrics.append(badge);
       }
       metrics.hidden = !metrics.childElementCount;
+    }
+    function draw(columns, rows, sheetOptions) {
+      drawMetrics(data.metrics ?? []);
       const table = document.createElement('table');
       if (sheetOptions) drawSheetTable(table, columns, rows, sheetOptions);
       else {
@@ -619,6 +696,37 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
       result.replaceChildren(table);
       result.hidden = !rows.length;
       print.disabled = !rows.length && key !== 'school-daily';
+    }
+    function visibleEngagementGroups() {
+      const selected = get('engagement-class').value;
+      return selected ? data.groups.filter(group => group.classroom === selected) : data.groups;
+    }
+    function drawEngagement() {
+      const groups = visibleEngagementGroups();
+      const fragment = document.createDocumentFragment();
+      for (const { classroom, rows } of groups) {
+        const section = document.createElement('section');
+        section.className = 'engagement-class';
+        const heading = document.createElement('div');
+        heading.className = 'engagement-class-title';
+        const label = document.createElement('h2');
+        label.textContent = classroom === unknown ? unmatchedClass : `الفصل ${classroom}`;
+        const count = document.createElement('span');
+        count.textContent = `عدد الطلاب ${rows.length}`;
+        heading.append(label, count);
+        const table = document.createElement('table');
+        table.className = 'engagement-table';
+        addRow(table.createTHead(), ['م', ...config.columns], true).cells[0].className = 'row-number';
+        const body = table.createTBody();
+        rows.forEach((row, index) => addRow(body, [index + 1, ...row], false));
+        section.append(heading, table);
+        fragment.append(section);
+      }
+      result.replaceChildren(fragment);
+      result.scrollTop = 0;
+      result.hidden = !groups.length;
+      drawMetrics(engagementMetrics(groups.flatMap(group => group.rows)));
+      print.disabled = get('engagement-excel').disabled = !groups.length;
     }
     function drawSheet() {
       if (!roster) return;
@@ -651,6 +759,21 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
       });
       get('sheet-orientation').addEventListener('change', event => sheetOrientations.set(get('template').value, event.target.value));
     }
+    if (isEngagement) {
+      get('engagement-class').addEventListener('change', drawEngagement);
+      get('engagement-excel').addEventListener('click', () => {
+        try {
+          const sheets = visibleEngagementGroups().map(({ classroom, rows }) => ({
+            label: classroom === unknown ? 'فصل غير محدد' : classroom,
+            rows: rows.map((row, index) => [index + 1, ...row]),
+          }));
+          globalThis.TaqareeriReportWorkbook.download(`${config.title} - ${reportDate}`, sheets,
+            ['م', ...config.columns], [6, 40, 24, 25, 25, 25], 'B');
+        } catch {
+          status.textContent = 'تعذّر إعداد ملف Excel. أعد محاولة التصدير.';
+        }
+      });
+    }
     load.addEventListener('click', async () => {
       if (operation || (date && !date.reportValidity())) return;
       operation = new AbortController();
@@ -662,6 +785,10 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
       metrics.hidden = true;
       if (result) result.hidden = true;
       if (isSheet) get('sheet-options').hidden = true;
+      if (isEngagement) {
+        get('engagement-options').hidden = true;
+        get('engagement-excel').disabled = true;
+      }
       progress('جاري جلب البيانات…');
       try {
         if (isSheet) {
@@ -684,14 +811,26 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
           signal.throwIfAborted();
           drawDashboard(metrics, data);
           print.disabled = false;
+        } else if (isEngagement) {
+          data = await engagement(signal, progress);
+          signal.throwIfAborted();
+          const schoolField = get('engagement-school');
+          if (engagementScope !== data.schoolId || !schoolField.value.trim()) schoolField.value = school.currentSchoolName(data.schoolId) || '';
+          engagementScope = data.schoolId;
+          const select = get('engagement-class');
+          const selected = select.value;
+          select.replaceChildren(new Option('كل الفصول', ''), ...data.groups.map(({ classroom }) =>
+            new Option(classroom === unknown ? unmatchedClass : classroom, classroom)));
+          if (data.groups.some(({ classroom }) => classroom === selected)) select.value = selected;
+          get('engagement-options').hidden = !data.groups.length;
+          drawEngagement();
         } else {
           if (key === 'attendance') data = await attendance(reportDate, signal, progress);
           if (key === 'teacher-login') data = await teacherLogins(date.value, signal, progress);
-          if (key === 'engagement') data = await engagement(signal, progress);
           signal.throwIfAborted();
           draw(config.columns, data.rows);
         }
-        status.textContent = data.note || (print.disabled ? 'لا توجد سجلات لعرضها.' : '');
+        status.textContent = isEngagement && print.disabled ? 'لا توجد سجلات لعرضها.' : data.note || (print.disabled ? 'لا توجد سجلات لعرضها.' : '');
       } catch (error) {
         status.textContent = signal.aborted ? 'توقّف جلب البيانات.' : error.message || 'تعذّر جلب التقرير.';
       } finally {
@@ -813,8 +952,54 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents) => {
         status.textContent = 'تعذّر عرض شعار وزارة التعليم في معاينة الطباعة.';
       });
     }
+    function printEngagement() {
+      const orientation = get('engagement-orientation').value === 'landscape' ? 'landscape' : 'portrait';
+      const schoolName = get('engagement-school').value.trim();
+      const showLogo = get('engagement-logo').checked;
+      const styles = engagementPrintStyles + `@page { size: A4 ${orientation}; margin: 10mm 12mm; }`;
+      return globalThis.TaqareeriPrint(result, document.createElement('div'), reportDate, '', config.title, styles, async copy => {
+        copy.className = 'engagement-report';
+        const doc = copy.ownerDocument;
+        const logoSrc = showLogo ? chrome.runtime.getURL('icons/ministry-of-education.png') : '';
+        const logos = [];
+        for (const section of copy.querySelectorAll('.engagement-class')) {
+          const header = doc.createElement('header');
+          header.className = 'engagement-print-heading';
+          if (logoSrc) {
+            const logo = doc.createElement('img');
+            logo.src = logoSrc;
+            logo.alt = 'شعار وزارة التعليم';
+            header.append(logo);
+            logos.push(logo);
+          }
+          if (schoolName) {
+            const name = doc.createElement('p');
+            name.textContent = schoolName;
+            header.append(name);
+          }
+          const title = doc.createElement('h1');
+          title.textContent = config.title;
+          header.append(title);
+          if (data.note) {
+            const period = doc.createElement('p');
+            period.textContent = data.note;
+            header.append(period);
+          }
+          section.prepend(header);
+        }
+        await Promise.all(logos.map(logo => logo.decode().catch(() => {
+          logo.remove();
+          status.textContent = 'تعذّر عرض شعار وزارة التعليم في معاينة الطباعة.';
+        })));
+      });
+    }
+
     print.addEventListener('click', () => {
       if (print.disabled) return;
+      if (isEngagement) {
+        if (!printEngagement()) status.textContent = 'اسمح بفتح نافذة الطباعة في Chrome.';
+        return;
+      }
       const content = isDashboard ? metrics : result.querySelector('table');
       const counts = isDashboard || isSheet ? document.createElement('div') : metrics;
       const orientation = isSheet && get('sheet-orientation').value === 'portrait' ? 'portrait' : 'landscape';

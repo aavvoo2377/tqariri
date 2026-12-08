@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "تقاريري | متابعة التحضير",
-  "version": "0.5.91",
+  "version": "0.5.92",
   "description": "تقارير المدرسة في مدرستي وأدوات مراجعة توزيع الطلاب في نظام نور.",
   "icons": {
     "16": "icons/taqareeri-16.png",
@@ -39,7 +39,7 @@
     },
     {
       "matches": ["https://schools.madrasati.sa/*"],
-      "js": ["school.js", "print.js", "weekly.js", "weekly-components.js", "weekly-comprehensive.js", "weekly-plans.js", "teacher-assignments.js", "schedules.js", "school-timetable.js", "data-check.js", "vendor/sheetjs/xlsx.full.min.js", "placement-workbook.js", "placement-platform.js", "student-placement.js", "student-login.js", "school-services.js", "admin-tools.js", "teacher-insights.js", "classroom-visits.js", "schedule-tools.js", "report.js"],
+      "js": ["school.js", "print.js", "weekly.js", "weekly-components.js", "weekly-comprehensive.js", "weekly-plans.js", "teacher-assignments.js", "schedules.js", "school-timetable.js", "data-check.js", "vendor/sheetjs/xlsx.full.min.js", "report-workbook.js", "placement-workbook.js", "placement-platform.js", "student-placement.js", "student-login.js", "school-services.js", "admin-tools.js", "teacher-insights.js", "classroom-visits.js", "schedule-tools.js", "report.js"],
       "css": ["launcher.css"],
       "run_at": "document_idle"
     },

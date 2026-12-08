@@ -26,7 +26,29 @@ globalThis.TaqareeriAdminTools = (shadow, school) => {
     .tq-admin .admin-results a, .tq-admin a { color:#0c6156; }
     .tq-admin .admin-assignment-link { display:inline-block; padding:5px 10px; border:1px solid #bfd3cd; border-radius:7px; text-decoration:none; }
     .tq-admin .admin-assignment-link:hover { background:#e5f2ee; }
-    .tq-admin .admin-assignment-table :is(th, td):nth-child(n+2) { text-align:center; vertical-align:middle; }
+    .tq-admin.assignment-dialog { width:min(1120px, calc(100vw - 28px)); }
+    .assignment-dialog > header { padding:10px 16px; }
+    .assignment-dialog > header h1 { font-size:18px; }
+    .assignment-dialog .body { padding:12px 16px 16px; }
+    .assignment-dialog .toolbar { gap:6px 10px; }
+    .assignment-dialog .toolbar label { display:flex; flex:1 1 210px; align-items:center; gap:6px; font-size:13px; }
+    .assignment-dialog .toolbar input { flex:1; width:0; padding:5px 8px; font-weight:400; }
+    .assignment-dialog .toolbar button { padding:5px 9px; font-size:13px; }
+    .assignment-dialog .body > [role="status"] { margin:8px 0; font-size:12px; color:#435d5c; }
+    .assignment-dialog .admin-results:has(.admin-assignment-table) { border:1px solid #d1e1de; border-radius:9px; background:#fff; }
+    .assignment-dialog .admin-assignment-table { table-layout:fixed; min-width:580px; font-size:13px; line-height:1.3; }
+    .assignment-dialog .admin-assignment-table :is(th, td) { padding:4px 8px; text-align:center; vertical-align:middle; }
+    .assignment-dialog .admin-assignment-table thead th { padding-block:7px; }
+    .assignment-dialog .admin-assignment-table thead th:first-child { width:29%; text-align:start; }
+    .assignment-dialog .admin-assignment-table thead th:nth-child(2) { width:32%; }
+    .assignment-dialog .admin-assignment-table thead th:nth-child(3) { width:20%; }
+    .assignment-dialog .admin-assignment-table tbody .assignment-teacher { position:static; text-align:start; }
+    .assignment-dialog .admin-assignment-table tbody :is(th, td) { background:#fff; }
+    .assignment-dialog .admin-assignment-table tbody:nth-of-type(even) :is(th, td) { background:#f3f8f6; }
+    .assignment-dialog .admin-assignment-table tbody + tbody tr:first-child > * { border-top:1px solid #b4cbc5; }
+    .assignment-dialog .admin-assignment-table .assignment-class { border-inline-end:1px solid #d1dddd; }
+    .assignment-dialog .admin-assignment-link { padding:3px 7px; font-size:12px; background:#fff; }
+    .assignment-dialog .admin-assignment-link:hover { background:#e5f2ee; }
     .tq-admin .admin-performance-table { table-layout:auto; }
     .tq-admin .admin-teacher-group-table :is(td, thead th:not(:first-child)) { text-align:center; }
     .tq-admin .admin-results .admin-performance-table .performance-single-line { white-space:nowrap; overflow-wrap:normal; }
