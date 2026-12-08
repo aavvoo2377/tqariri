@@ -36,6 +36,13 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       </div>
       <p id="weekly-status" role="status"></p>
       <div id="weekly-counts" class="counts" hidden></div>
+      ${comprehensive ? '' : `<div id="weekly-print-options" class="toolbar" hidden>
+        <label>اسم المدرسة <input id="weekly-school" type="text" maxlength="160"></label>
+        <label><input id="weekly-logo" type="checkbox"> إظهار شعار وزارة التعليم</label>
+        <label>اتجاه الطباعة <select id="weekly-orientation"><option value="landscape">أفقي</option><option value="portrait">عمودي</option></select></label>
+        <label><input id="weekly-select-all" type="checkbox"> تحديد كل المعلّمين</label>
+        <span id="weekly-selection-count" role="status"></span>
+      </div>`}
       <div id="weekly-table" class="${comprehensive ? 'comprehensive-results' : 'table-wrap'}" hidden>
         ${comprehensive ? '' : '<table class="weekly-prep-table"><thead><tr></tr></thead><tbody></tbody></table>'}
       </div>
@@ -51,6 +58,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
   const counts = get('weekly-counts');
   const tableWrap = get('weekly-table');
   const table = tableWrap.querySelector('table');
+  const selectAll = get('weekly-select-all');
   const dayNames = school.weekdays;
   let active = null;
   let result = null;
@@ -142,6 +150,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
     stopDetailRead();
     result = null;
     get('weekly-pdf').disabled = true;
+    if (selectAll) get('weekly-print-options').hidden = true;
     counts.hidden = true;
     tableWrap.hidden = true;
     progressBox.hidden = true;
@@ -207,7 +216,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
     return { all: found.length, unprepared, prepared: found.length - unprepared, sync, async };
   }
 
-  function renderDetails(row) {
+  function renderDetails(row, readSections) {
     const disclosure = document.createElement('details');
     disclosure.className = 'weekly-breakdown';
     const toggle = document.createElement('summary');
@@ -250,6 +259,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
           for (const [href, item] of linkedItems) {
             const sections = details.get(href);
             if (sections?.length) {
+              readSections.set(href, sections);
               const text = ` · أقسام صفحة الدرس: ${sections.join('، ')}`;
               item.append(text);
               if (item.hasAttribute('aria-label')) item.setAttribute('aria-label', item.getAttribute('aria-label') + text);
@@ -266,6 +276,16 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
     return disclosure;
   }
 
+  function syncSelection() {
+    if (!result) return;
+    const entries = result.entries.filter(entry => entry.choice.checked);
+    selectAll.checked = entries.length === result.entries.length && entries.length > 0;
+    selectAll.indeterminate = entries.length > 0 && !selectAll.checked;
+    selectAll.disabled = !result.entries.length;
+    get('weekly-selection-count').textContent = `المحدّدون للطباعة: ${entries.length} من ${result.entries.length}`;
+    get('weekly-pdf').disabled = !entries.some(entry => entry.read);
+  }
+
   function render(rows, dates, teachingDayCount) {
     const head = table.tHead.rows[0];
     head.replaceChildren();
@@ -280,11 +300,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
     });
     const body = table.tBodies[0];
     body.replaceChildren();
-    let lessons = 0;
-    let prepared = 0;
-    const preparation = { sync: 0, async: 0 };
-    let emptyTeachers = 0;
-    let missingDays = 0;
+    const entries = [];
     for (const row of rows) {
       const line = body.insertRow();
       const number = line.insertCell();
@@ -292,9 +308,26 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       number.textContent = line.sectionRowIndex + 1;
       const teacher = document.createElement('th');
       teacher.scope = 'row';
-      teacher.textContent = row.name;
-      const disclosure = renderDetails(row);
+      const label = document.createElement('label');
+      label.className = 'weekly-teacher-choice';
+      const choice = document.createElement('input');
+      choice.type = 'checkbox';
+      choice.checked = true;
+      choice.addEventListener('change', syncSelection);
+      const name = document.createElement('span');
+      name.textContent = row.name;
+      label.append(choice, name);
+      teacher.append(label);
+      const readSections = new Map();
+      const disclosure = renderDetails(row, readSections);
       if (disclosure) teacher.append(disclosure);
+      const detailsPrint = document.createElement('button');
+      detailsPrint.type = 'button';
+      detailsPrint.className = 'weekly-detail-print';
+      detailsPrint.textContent = 'طباعة التفاصيل';
+      detailsPrint.setAttribute('aria-label', `طباعة تفاصيل التحضير للمعلّم ${row.name}`);
+      detailsPrint.addEventListener('click', () => printWeekly(entry));
+      teacher.append(detailsPrint);
       const subjects = new Set(row.days.flatMap(day => day.error ? [] : day.periods.map(lesson => lesson?.subject).filter(Boolean)));
       if (subjects.size) {
         const names = document.createElement('small');
@@ -306,6 +339,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       let rowLessons = 0;
       let rowPrepared = 0;
       let unavailable = 0;
+      const preparation = { sync: 0, async: 0 };
       const withoutLessons = row.days.every(day => day.holiday || day.empty || day.scheduleMissing);
       for (const day of row.days) {
         const cell = line.insertCell();
@@ -341,39 +375,185 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
           cell.append(' ', marker);
         }
       }
-      if (withoutLessons) emptyTeachers += 1;
-      missingDays += unavailable;
-      lessons += rowLessons;
-      prepared += rowPrepared;
       const ratio = unavailable || !rowLessons ? '—' : `${Math.round(rowPrepared * 100 / rowLessons)}٪`;
       const totals = unavailable === teachingDayCount ? ['—', '—', '—', '—'] : [rowLessons, rowPrepared, rowLessons - rowPrepared, ratio];
       for (const value of totals) line.insertCell().textContent = value;
+      const entry = { row, line, choice, readSections, read: teachingDayCount - unavailable, lessons: rowLessons,
+        prepared: rowPrepared, withoutLessons, ...preparation };
+      entries.push(entry);
     }
-    counts.replaceChildren();
-    const read = rows.length * teachingDayCount - missingDays;
-    const totals = [`المعلمون: ${rows.length}`];
+    renderCounts(counts, entries);
+    counts.hidden = false;
+    tableWrap.hidden = false;
+    return entries;
+  }
+
+  function renderCounts(target, entries) {
+    target.replaceChildren();
+    const sum = field => entries.reduce((total, entry) => total + Number(entry[field]), 0);
+    const read = sum('read');
+    const lessons = sum('lessons');
+    const prepared = sum('prepared');
+    const totals = [`المعلمون: ${entries.length}`];
     if (read) totals.push(`الحصص المقروءة: ${lessons}`, `محضّرة: ${prepared}`, `غير محضّرة: ${lessons - prepared}`);
     for (const total of totals) {
       const badge = document.createElement('span');
       badge.className = 'badge';
       badge.textContent = total;
-      counts.append(badge);
+      target.append(badge);
     }
     const emptyBadge = document.createElement('span');
     emptyBadge.className = 'badge no-schedule';
-    emptyBadge.textContent = `معلمون بلا جدول: ${emptyTeachers}`;
-    counts.append(emptyBadge);
+    emptyBadge.textContent = `معلمون بلا جدول: ${sum('withoutLessons')}`;
+    target.append(emptyBadge);
     if (read) {
       for (const kind of ['sync', 'async']) {
         const badge = document.createElement('span');
         badge.className = `badge ${kind}`;
-        badge.textContent = `${statuses[kind]}: ${preparation[kind]}`;
-        counts.append(badge);
+        badge.textContent = `${statuses[kind]}: ${sum(kind)}`;
+        target.append(badge);
       }
     }
-    counts.hidden = false;
-    tableWrap.hidden = false;
-    return read;
+  }
+
+  function detailTable({ row, readSections }, dates) {
+    const report = document.createElement('table');
+    report.className = 'weekly-detail-table';
+    const headings = report.createTHead().insertRow();
+    for (const label of ['الحصة', 'المادة', 'الفصل', 'عنوان الدرس', 'حالة التحضير']) {
+      const heading = document.createElement('th');
+      heading.scope = 'col';
+      heading.textContent = label;
+      headings.append(heading);
+    }
+    row.days.forEach((day, index) => {
+      const body = report.createTBody();
+      const heading = document.createElement('th');
+      heading.scope = 'rowgroup';
+      heading.colSpan = headings.cells.length;
+      heading.textContent = `${dayNames[index]} · ${dates[index]}`;
+      const dayHeading = body.insertRow();
+      dayHeading.className = 'weekly-detail-day';
+      dayHeading.append(heading);
+
+      const note = day.holiday || ((day.empty || day.scheduleMissing) ? 'بلا حصص'
+        : day.error ? 'تعذّرت قراءة الجدول' : !day.periods.some(Boolean) ? 'بلا حصص' : '');
+      if (note) {
+        const cell = body.insertRow().insertCell();
+        cell.colSpan = headings.cells.length;
+        cell.textContent = note;
+        cell.className = day.holiday ? 'holiday' : day.error ? 'weekly-unavailable' : 'no-schedule';
+        return;
+      }
+      day.periods.forEach((lesson, period) => {
+        if (!lesson) return;
+        const line = body.insertRow();
+        for (const value of [school.ordinals[period], lesson.subject || 'المادة غير متاحة', lesson.classroom, lesson.title]) {
+          line.insertCell().textContent = value || '—';
+        }
+        const sections = readSections.get(day.links?.[period]);
+        if (sections?.length) {
+          const sectionNames = document.createElement('small');
+          sectionNames.textContent = sections.join('، ');
+          line.cells[3].append(sectionNames);
+        }
+        const state = line.insertCell();
+        state.textContent = statuses[lesson.state] ?? '—';
+        state.className = lesson.state === 'prepared' ? 'day-prepared' : lesson.state || '';
+      });
+    });
+    return report;
+  }
+
+  function printWeekly(entry) {
+    if (!result) return;
+    const entries = entry ? [entry] : result.entries.filter(item => item.choice.checked);
+    if (!entry && !entries.some(item => item.read)) return;
+    const reportTitle = entry ? 'تفاصيل التحضير الأسبوعي' : title;
+    const report = document.createElement('div');
+    const header = document.createElement('header');
+    header.className = 'weekly-report-heading';
+    const schoolName = get('weekly-school').value.trim() || result.schoolName;
+    const heading = document.createElement('h1');
+    heading.textContent = reportTitle;
+    if (schoolName) {
+      const schoolHeading = document.createElement('p');
+      schoolHeading.className = 'weekly-school-name';
+      schoolHeading.textContent = schoolName;
+      header.append(schoolHeading);
+    }
+    header.append(heading);
+    if (entry) {
+      const teacher = document.createElement('p');
+      teacher.textContent = `المعلّم · ${entry.row.name}`;
+      header.append(teacher);
+    }
+    const period = document.createElement('p');
+    period.textContent = result.week;
+    header.append(period);
+    if (result.incomplete && !entry) {
+      const coverage = document.createElement('p');
+      coverage.textContent = 'تغطية قائمة المعلّمين غير مكتملة.';
+      header.append(coverage);
+    }
+
+    let printedTable;
+    if (entry) printedTable = detailTable(entry, result.dates);
+    else {
+      printedTable = table.cloneNode(false);
+      printedTable.append(table.tHead.cloneNode(true));
+      const body = printedTable.createTBody();
+      entries.forEach(({ line }, index) => {
+        const copy = line.cloneNode(true);
+        copy.cells[0].textContent = index + 1;
+        copy.querySelector('.weekly-teacher-choice').replaceWith(line.querySelector('.weekly-teacher-choice').textContent);
+        copy.querySelector('.weekly-breakdown')?.remove();
+        copy.querySelector('.weekly-detail-print').remove();
+        body.append(copy);
+      });
+    }
+    const totals = document.createElement('div');
+    totals.className = 'counts';
+    renderCounts(totals, entries);
+    report.append(header, totals, printedTable);
+    const portrait = get('weekly-orientation').value === 'portrait';
+    const styles = `
+      @page { size: A4 ${portrait ? 'portrait' : 'landscape'}; margin: 12mm; }
+      body > h1 { display: none; }
+      .weekly-report-heading { text-align: center; border-bottom: 1pt solid #548477; padding-bottom: 7pt; margin-bottom: 8pt; break-inside: avoid; }
+      .weekly-report-heading h1 { margin: 0 0 4pt; color: #17483f; font-size: 16pt; }
+      .weekly-report-heading p { margin: 2pt 0 0; }
+      .weekly-school-name { font-weight: 700; }
+      .weekly-report-logo { display: block; width: 23mm; height: 18mm; object-fit: contain; margin: 0 auto 4pt; }
+      .counts span { border-radius: 3pt; }
+      :is(.weekly-prep-table, .weekly-detail-table) :is(th, td) {
+        text-align: center; vertical-align: middle; padding: 3pt 2pt;
+        font-size: ${portrait ? '8pt' : '9pt'}; white-space: normal; border-color: #abc4bd;
+      }
+      :is(.weekly-prep-table, .weekly-detail-table) thead th { font-weight: 700; background: #dbede6; }
+      .weekly-prep-table .row-number { width: 4%; }
+      .weekly-prep-table .teacher-name { width: ${portrait ? '21%' : '20%'}; }
+      .weekly-prep-table th[scope="row"], .weekly-detail-table td:nth-child(4) { text-align: start; }
+      .weekly-prep-table tr:nth-child(even) th[scope="row"] { background: #f1f7f4; print-color-adjust: exact; }
+      .weekly-detail-table thead th:first-child { width: 10%; }
+      .weekly-detail-table thead th:nth-child(3) { width: 14%; }
+      .weekly-detail-table thead th:nth-child(4) { width: 34%; }
+      .weekly-detail-table .weekly-detail-day { break-after: avoid; }
+      .weekly-detail-table .weekly-detail-day th { text-align: start; padding-inline: 6pt; background: #edf4f2; color: #17483f; print-color-adjust: exact; }
+      .weekly-unavailable, .weekly-prep-table .warning { background: #fff0cd; color: #654800; print-color-adjust: exact; }
+    `;
+    const preparePreview = get('weekly-logo').checked ? async copy => {
+      const logo = copy.ownerDocument.createElement('img');
+      logo.className = 'weekly-report-logo';
+      logo.alt = 'شعار وزارة التعليم';
+      logo.src = chrome.runtime.getURL('icons/ministry-of-education.png');
+      copy.querySelector('header').prepend(logo);
+      await logo.decode().catch(() => logo.remove());
+    } : undefined;
+    const printTitle = entry ? `${reportTitle} - ${entry.row.name}` : reportTitle;
+    if (!globalThis.TaqareeriPrint(report, document.createElement('div'), result.date, '', printTitle, styles, preparePreview)) {
+      status.textContent = 'اسمح بفتح نافذة التقرير في كروم، ثم أعد محاولة الطباعة.';
+    }
   }
 
   async function load(index, sunday) {
@@ -451,6 +631,8 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       ]);
       signal.throwIfAborted();
       school.applySubjectNames(rows, dates, courseClasses ?? []);
+      const calendarNames = new Set(rows.flatMap(row => row.days.map(day => day.schoolName).filter(Boolean)));
+      const schoolName = calendarNames.size === 1 ? calendarNames.values().next().value : roster.schoolName;
 
       if (comprehensive) {
         const { details, sources, subjectDetails } = comprehensiveDetails ?? await readComponents();
@@ -466,8 +648,6 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
           status.textContent = `إعادة التحقق من الحصص · ${phase} · ${done} من ${total}…`;
         }) : null;
         setStage(3, 97);
-        const calendarNames = new Set(rows.flatMap(row => row.days.map(day => day.schoolName).filter(Boolean)));
-        const schoolName = calendarNames.size === 1 ? calendarNames.values().next().value : roster.schoolName;
         const rendered = comprehensive.render({ rows: plan ? rows : withPreparedActivities(rows), details, sources, dates, dayNames, holidays, week: weekName(index), term: calendar.term,
           classrooms, prepared, schoolName, target: tableWrap, counts });
         const summary = roster.incomplete ? 'تغطية قائمة المعلمين غير مكتملة.' : '';
@@ -482,12 +662,15 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
 
       signal.throwIfAborted();
       setStage(3, 97);
-      const read = render(withPreparedActivities(rows), dates, teachingDates.length);
+      const entries = render(withPreparedActivities(rows), dates, teachingDates.length);
+      const read = entries.reduce((total, entry) => total + entry.read, 0);
       const seconds = ((performance.now() - started) / 1000).toFixed(1);
       const summary = `${week} · تمت قراءة ${read} من ${expected} جدول يومي في ${seconds} ثانية${roster.incomplete ? ' · قائمة المعلمين قد تكون ناقصة' : ''}`;
       status.textContent = read ? `${summary} · ${rosterStatus}` : `${summary} · تعذّر تأكيد تواريخ الجداول. · ${rosterStatus}`;
-      result = { date: sunday, summary };
-      get('weekly-pdf').disabled = !read;
+      result = { date: sunday, week, dates, schoolName, entries, incomplete: roster.incomplete };
+      get('weekly-school').placeholder = schoolName || 'اكتب اسم المدرسة';
+      get('weekly-print-options').hidden = false;
+      syncSelection();
       setStage(4, 100);
     } catch (error) {
       if (!signal.aborted) status.textContent = error.name === 'TimeoutError'
@@ -522,9 +705,18 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
     cancel(false);
     stopDetailRead();
   });
+  selectAll?.addEventListener('change', () => {
+    if (!result) return;
+    for (const { choice } of result.entries) choice.checked = selectAll.checked;
+    syncSelection();
+  });
   get('weekly-pdf').addEventListener('click', () => {
-    if (result && !globalThis.TaqareeriPrint(comprehensive ? tableWrap : table, counts, result.date, result.summary, title,
-      comprehensive?.printStyles, comprehensive?.preparePreview)) {
+    if (!comprehensive) {
+      printWeekly();
+      return;
+    }
+    if (result && !globalThis.TaqareeriPrint(tableWrap, counts, result.date, result.summary, title,
+      comprehensive.printStyles, comprehensive.preparePreview)) {
       status.textContent = 'اسمح بفتح نافذة التقرير في كروم، ثم اضغط تقرير PDF مرة أخرى.';
     }
   });

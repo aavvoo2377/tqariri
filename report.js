@@ -120,6 +120,13 @@
       .weekly-progress ol { display: flex; flex-wrap: wrap; gap: 6px 32px; margin: 4px 0; padding-inline-start: 24px; color: #526a6b; }
       .weekly-progress li[aria-current] { color: #0f554c; font-weight: 700; }
       .weekly-progress li.done { color: #0f554c; }
+      #weekly-print-options { margin-block: 6px 12px; }
+      #weekly-print-options label, .weekly-teacher-choice { display: inline-flex; align-items: center; gap: 6px; }
+      #weekly-print-options input[type="checkbox"], .weekly-teacher-choice input { accent-color: #136b60; }
+      #weekly-print-options select { font: inherit; color: inherit; padding: 6px; border: 1px solid #bed2ce; border-radius: 8px; background: #fff; }
+      #weekly-selection-count { font-size: 12px; color: #446360; }
+      .weekly-teacher-choice { cursor: pointer; }
+      #weekly button.weekly-detail-print { margin-top: 5px; padding: 2px 7px; font-size: 12px; color: #136b60; white-space: nowrap; }
       .weekly-breakdown { margin-top: 5px; font-size: 12px; font-weight: 400; }
       .weekly-print-subjects { display: none; }
       .weekly-breakdown summary { color: #136b60; cursor: pointer; }
