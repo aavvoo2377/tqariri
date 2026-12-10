@@ -211,7 +211,7 @@
           <button id="cancel" type="button" hidden>إيقاف الجلب</button>
           <button id="pdf" type="button" disabled>تقرير PDF</button>
           <label class="pdf-option"><input id="pdf-unprepared" type="checkbox" disabled>غير المحضّر فقط في PDF</label>
-          <button id="export" type="button" disabled>تنزيل CSV</button>
+          <button id="export" type="button" disabled>تنزيل Excel</button>
         </div>
         <div class="days" aria-label="أيام الأسبوع"></div>
         <p id="status" role="status"></p>
@@ -597,12 +597,6 @@
     }
   }
 
-  function csvCell(value) {
-    let text = String(value ?? '');
-    if (/^\s*[=+@-]/.test(text)) text = "'" + text;
-    return '"' + text.replaceAll('"', '""') + '"';
-  }
-
   function download() {
     if (!current) return;
     const { size, date, incomplete } = current;
@@ -616,13 +610,11 @@
         return state ? [captions[state], lesson.classroom].filter(Boolean).join(' - ') : '';
       }), rowNote(row) || 'تمت القراءة', incomplete ? 'قد تكون ناقصة' : '']),
     ];
-    const blob = new Blob(['\uFEFF', lines.map(line => line.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `تحضير-المعلمين-${date}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    const [headings, ...records] = lines;
+    try {
+      globalThis.TaqareeriReportWorkbook.download(`تحضير المعلمين - ${date}`,
+        [{ label: 'التحضير اليومي', rows: records }], headings, undefined, 'C');
+    } catch (error) { status.textContent = error.message; }
   }
 
   function pdfContent() {
@@ -674,7 +666,8 @@
   showDays();
   let openComprehensive;
   const openDataCheck = globalThis.TaqareeriDataCheck(shadow, school);
-  const openSchoolService = globalThis.TaqareeriSchoolServices(shadow, school, openDataCheck.listLoginStudents);
+  const openSchoolService = globalThis.TaqareeriSchoolServices(shadow, school, openDataCheck.listLoginStudents,
+    openDataCheck.studentReportEvidence);
   const openWeekly = globalThis.TaqareeriWeekly(shadow, school, null, openDataCheck.listSubjectClasses);
   const openSchedules = globalThis.TaqareeriSchedules(shadow, school, openDataCheck.listSubjectClasses);
   let openSchoolTimetable;

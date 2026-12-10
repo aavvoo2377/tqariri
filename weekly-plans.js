@@ -27,6 +27,7 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
     .plan-table .plan-lesson td:first-child { text-align: center; white-space: nowrap; }
     .plan-table .plan-lesson td:nth-child(2) { font-weight: 600; }
     .plan-table .plan-lesson:nth-child(even) td { background: #f6faf8; }
+    .plan-table .plan-lesson.plan-activity td { background: #dceeff; }
     .plan-table td small { display: block; margin-top: 2px; color: #526a6b; }
     .plan-table ul { margin: 0; padding-inline-start: 14px; }
     .plan-table li + li { margin-top: 3px; }
@@ -167,20 +168,24 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
         const row = body.insertRow();
         row.className = 'plan-lesson';
         row.insertCell().textContent = String(slot + 1);
+        if (/^(?:نشاط|النشاط|حصهالنشاط|نشاططلابي)$/.test(subjectKey(lesson.subject || lesson.calendarSubject || ''))) {
+          row.classList.add('plan-activity');
+          for (const value of ['نشاط', 'نشاط', '—', '—']) row.insertCell().textContent = value;
+          continue;
+        }
         const lessonTitle = row.insertCell();
-        const activity = lesson.subject === 'نشاط';
         const title = details?.title || lesson.title;
         const subject = row.insertCell(1);
         subject.textContent = lesson.subject || (details?.subject && roomKey(details.subject) !== roomKey(title ?? '') ? details.subject : '')
           || referenceSubject(room.name, title) || (item.unverified ? '—' : 'المادة غير متاحة');
-        lessonTitle.textContent = title || (activity ? 'نشاط' : '');
-        if (item.unverified || lesson.state === 'unprepared' || lesson.state === 'scheduled' || (!activity && !title)) lessonTitle.append(element('small',
+        lessonTitle.textContent = title || '';
+        if (item.unverified || lesson.state === 'unprepared' || lesson.state === 'scheduled' || !title) lessonTitle.append(element('small',
           item.unverified ? 'تعذّر التحقق من الدرس' : lesson.state === 'unprepared' ? 'غير محضّر'
             : lesson.state === 'scheduled' ? 'لم تُتحقق حالة التحضير' : 'عنوان الدرس غير متاح'));
         const count = details?.counts ?? {};
         const goals = row.insertCell();
         const tasks = row.insertCell();
-        if (item.unverified || activity || lesson.state === 'unprepared' || lesson.state === 'scheduled') {
+        if (item.unverified || lesson.state === 'unprepared' || lesson.state === 'scheduled') {
           goals.textContent = tasks.textContent = '—';
         } else {
           writeItems(goals, details?.goals ?? [], count.objectives, Boolean(details), 'لا توجد أهداف مضافة');

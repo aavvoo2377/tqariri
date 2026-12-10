@@ -337,6 +337,26 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     return [...url.searchParams].find(([key, value]) => /^(?:userid|studentid)$/i.test(key) && value)?.[1].toLowerCase() || '';
   }
 
+  function studentReportIds(root, source) {
+    const ids = new Set();
+    function add(value) {
+      const id = String(value ?? '').trim();
+      if (/^[\w%+/=.-]{1,256}$/.test(id) && !/^0+$/.test(id)) {
+        ids.add(/^[\da-f-]+$/i.test(id) ? id.toLowerCase() : id);
+      }
+    }
+    for (const node of [root, ...root.querySelectorAll('[data-student-id], [data-user-id], input[name="StudentId" i], input[name="UserId" i]')]) {
+      add(node.dataset.studentId);
+      add(node.dataset.userId);
+      if (node.matches('input[name="StudentId" i], input[name="UserId" i]')) add(node.value);
+    }
+    for (const url of [source, ...[...root.querySelectorAll('a[href]')].map(anchor => URL.parse(anchor.getAttribute('href'), source))]) {
+      if (url?.origin !== source.origin || !/^(?:\/SchoolManagment\/Students\/|\/SchoolManagmentReports\/StudentStatistics\/StudentDetaild?Report(?:\/|$))/i.test(url.pathname)) continue;
+      for (const [field, value] of url.searchParams) if (/^(?:StudentId|UserId)$/i.test(field)) add(value);
+    }
+    return [...ids];
+  }
+
   function labelledStudentIdentities(row, heading, { audit = false, includeStudentNumber = false } = {}) {
     const identityIndex = [...heading?.cells ?? []].findIndex(cell => identityLabel.test(normalize(cell.textContent).replace(/\s*[:：*]\s*$/, '')));
     const labelledNumbers = [...row.querySelectorAll('p, li, div, span, dd, td')]
@@ -348,10 +368,12 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       .filter(value => audit ? auditIdentityNumber(value) : /^\d{10}$/.test(value)));
   }
 
-  function loginStudent(row, heading, listedClass) {
+  function loginStudent(row, heading, listedClass, source, includeReportIds) {
     const keys = labelledStudentIdentities(row, heading);
     const classroom = displayedStudentClass(row);
-    return { key: keys.size === 1 ? keys.values().next().value : '', classroom: classroom || (listedClass === false ? 'بلا فصل' : '') };
+    const record = { key: keys.size === 1 ? keys.values().next().value : '', classroom: classroom || (listedClass === false ? 'بلا فصل' : '') };
+    if (includeReportIds) record.studentIds = studentReportIds(row, source);
+    return record;
   }
 
   function profileIdentity(doc, name) {
@@ -577,7 +599,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
               continue;
             }
             const listedClass = group === 'students' ? studentClass(row) : null;
-            const studentData = loginRoster ? loginStudent(row, heading, listedClass)
+            const studentData = loginRoster ? loginStudent(row, heading, listedClass, target, loginRoster.includeReportIds)
               : group === 'students' ? { identities: labelledStudentIdentities(row, heading, { audit: true }), classroom: displayedStudentClass(row) } : {};
             records.set(target.href, { name, url: target, listedClass, ...studentData });
           }
@@ -772,6 +794,8 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
   stop.addEventListener('click', () => active?.abort());
   dialog.addEventListener('close', () => active?.abort());
   get('data-check-close').addEventListener('click', () => dialog.close());
+  globalThis.TaqareeriReportWorkbook.bind(pdf, () => globalThis.TaqareeriReportWorkbook.downloadTables(
+    'تقرير التحقق من نقص البيانات', result, [['التاريخ', school.localDate()], ['حالة القراءة', status.textContent]]), status);
   pdf.addEventListener('click', () => {
     const orientation = get('data-check-orientation').value === 'portrait' ? 'portrait' : 'landscape';
     const printStyles = studentTableStyles + `@page { size: A4 ${orientation}; margin: 11mm; }`;
@@ -848,8 +872,8 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     return results;
   }
 
-  async function listLoginStudents(signal, scope) {
-    if (!scope) return discoverRecords('students', signal, false, {});
+  async function listLoginStudents(signal, scope, { includeReportIds = false } = {}) {
+    if (!scope) return discoverRecords('students', signal, false, { includeReportIds });
     const base = new URL(location.href);
     const list = new URL('/SchoolManagment/Students/ManageStudents/' + scope, base);
     const firstPage = new URL(list);
@@ -865,7 +889,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     let best = { records: [], incomplete: true };
     for (const url of candidates.values()) {
       signal.throwIfAborted();
-      const result = await discoverRecords('students', signal, false, { url });
+      const result = await discoverRecords('students', signal, false, { url, includeReportIds });
       if (!result.incomplete) return result;
       if (result.records.length > best.records.length) best = result;
       if (best.records.length) break;
@@ -878,5 +902,8 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     listPlanClasses: signal => discoverRecords('classes', signal, false, null, true),
     listSubjectClasses,
     listLoginStudents,
+    studentReportEvidence(root, source) {
+      return { studentIds: studentReportIds(root, source), classroom: displayedStudentClass(root) };
+    },
   });
 };

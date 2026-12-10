@@ -7,14 +7,13 @@ globalThis.TaqareeriScheduleTools = (ui, school, dataCheck) => {
   const special = /^(?:انتظار|منتظر|مناوبة|الراحة|الفسحة|استراحة)(?:\s|$)/;
 
   function exportButtons(panel, title, getData, excelWidths) {
-    for (const label of ['حفظ PDF', excelWidths ? 'تنزيل Excel' : 'تنزيل Excel ‎(CSV)']) {
+    for (const label of ['حفظ PDF', 'تنزيل Excel']) {
       panel.controls.append(ui.button(label, () => {
         const { columns, rows, note, printContent, printStyles } = getData();
         if (!rows.length) { panel.status.textContent = 'لا توجد نتائج جاهزة للتصدير.'; return; }
         try {
           if (label === 'حفظ PDF') ui.pdf(title, printContent ? printContent() : ui.table(columns, rows), note, printStyles);
-          else if (excelWidths) globalThis.TaqareeriReportWorkbook.download(title, [{ label: 'الإسنادات', rows }], columns, excelWidths, 'A');
-          else ui.downloadCsv(title, columns, rows);
+          else ui.downloadExcel(title, columns, rows, excelWidths, 'A');
         } catch (error) { panel.status.textContent = error.message; }
       }));
     }

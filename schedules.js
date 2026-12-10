@@ -406,6 +406,8 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
   dialog.addEventListener('close', stop);
   stopButton.addEventListener('click', stop);
   loadButton.addEventListener('click', load);
+  globalThis.TaqareeriReportWorkbook.bind(printButton, () => globalThis.TaqareeriReportWorkbook.downloadTables(
+    reportTitle, results, [['المدرسة', schoolField.value.trim()], ['التاريخ', weekField?.value || readDate]]), status);
   printButton.addEventListener('click', printSchedules);
 
   return () => dialog.showModal();

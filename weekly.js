@@ -327,7 +327,13 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       detailsPrint.textContent = 'طباعة التفاصيل';
       detailsPrint.setAttribute('aria-label', `طباعة تفاصيل التحضير للمعلّم ${row.name}`);
       detailsPrint.addEventListener('click', () => printWeekly(entry));
-      teacher.append(detailsPrint);
+      const detailsExcel = document.createElement('button');
+      detailsExcel.type = 'button';
+      detailsExcel.className = 'weekly-detail-print';
+      detailsExcel.textContent = 'Excel';
+      detailsExcel.setAttribute('aria-label', `تنزيل تفاصيل التحضير للمعلّم ${row.name}`);
+      detailsExcel.addEventListener('click', () => downloadWeekly(entry));
+      teacher.append(detailsPrint, detailsExcel);
       const subjects = new Set(row.days.flatMap(day => day.error ? [] : day.periods.map(lesson => lesson?.subject).filter(Boolean)));
       if (subjects.size) {
         const names = document.createElement('small');
@@ -465,6 +471,39 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
     return report;
   }
 
+  function weeklyReportTable(entry, entries) {
+    let printedTable;
+    if (entry) printedTable = detailTable(entry, result.dates);
+    else {
+      printedTable = table.cloneNode(false);
+      printedTable.append(table.tHead.cloneNode(true));
+      const body = printedTable.createTBody();
+      entries.forEach(({ line }, index) => {
+        const copy = line.cloneNode(true);
+        copy.cells[0].textContent = index + 1;
+        copy.querySelector('.weekly-teacher-choice').replaceWith(line.querySelector('.weekly-teacher-choice').textContent);
+        copy.querySelector('.weekly-breakdown')?.remove();
+        for (const button of copy.querySelectorAll('.weekly-detail-print')) button.remove();
+        body.append(copy);
+      });
+    }
+    return printedTable;
+  }
+
+  function downloadWeekly(entry) {
+    if (!result) return;
+    const reportTitle = entry ? 'تفاصيل التحضير الأسبوعي' : title;
+    const metadata = [['التاريخ', result.date], ['الأسبوع', result.week], ['حالة القراءة', result.summary]];
+    let content = tableWrap;
+    if (!comprehensive) {
+      metadata.push(['المدرسة', get('weekly-school').value.trim() || result.schoolName]);
+      if (entry) metadata.push(['المعلّم', entry.row.name]);
+      content = weeklyReportTable(entry, entry ? [entry] : result.entries.filter(item => item.choice.checked));
+    }
+    try { globalThis.TaqareeriReportWorkbook.downloadTables(reportTitle, content, metadata); }
+    catch (error) { status.textContent = error.message; }
+  }
+
   function printWeekly(entry) {
     if (!result) return;
     const entries = entry ? [entry] : result.entries.filter(item => item.choice.checked);
@@ -497,21 +536,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       header.append(coverage);
     }
 
-    let printedTable;
-    if (entry) printedTable = detailTable(entry, result.dates);
-    else {
-      printedTable = table.cloneNode(false);
-      printedTable.append(table.tHead.cloneNode(true));
-      const body = printedTable.createTBody();
-      entries.forEach(({ line }, index) => {
-        const copy = line.cloneNode(true);
-        copy.cells[0].textContent = index + 1;
-        copy.querySelector('.weekly-teacher-choice').replaceWith(line.querySelector('.weekly-teacher-choice').textContent);
-        copy.querySelector('.weekly-breakdown')?.remove();
-        copy.querySelector('.weekly-detail-print').remove();
-        body.append(copy);
-      });
-    }
+    const printedTable = weeklyReportTable(entry, entries);
     const totals = document.createElement('div');
     totals.className = 'counts';
     renderCounts(totals, entries);
@@ -710,6 +735,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
     for (const { choice } of result.entries) choice.checked = selectAll.checked;
     syncSelection();
   });
+  globalThis.TaqareeriReportWorkbook.bind(get('weekly-pdf'), () => downloadWeekly(), status);
   get('weekly-pdf').addEventListener('click', () => {
     if (!comprehensive) {
       printWeekly();

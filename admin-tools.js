@@ -151,17 +151,8 @@ globalThis.TaqareeriAdminTools = (shadow, school) => {
     }
   }
 
-  function downloadCsv(name, columns, rows) {
-    const escape = value => {
-      const text = String(value ?? '');
-      const safe = /^\s*[=+@-]/.test(text) ? "'" + text : text;
-      return '"' + safe.replaceAll('"', '""') + '"';
-    };
-    const body = [columns, ...rows].map(row => row.map(escape).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['\ufeff', body], { type: 'text/csv;charset=utf-8' }));
-    const link = element('a', null, { href: url, download: name + '.csv' });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  function downloadExcel(name, columns, rows, widths, nameColumn) {
+    globalThis.TaqareeriReportWorkbook.download(name, [{ label: name, rows }], columns, widths, nameColumn);
   }
 
   function schoolScope() {
@@ -170,5 +161,5 @@ globalThis.TaqareeriAdminTools = (shadow, school) => {
     return id;
   }
 
-  return { element, button, panel, field, table, pdf, downloadCsv, schoolScope };
+  return { element, button, panel, field, table, pdf, downloadExcel, schoolScope };
 };

@@ -62,13 +62,20 @@ globalThis.TaqareeriClassroomVisits = (ui, school) => {
     }
   }
 
-  function render() {
-    const filtered = records.filter(visit => visit.teacher.includes(search.value.trim()))
+  function visibleVisits() {
+    return records.filter(visit => visit.teacher.includes(search.value.trim()))
       .sort((a, b) => b.date.localeCompare(a.date));
-    const rows = filtered.map(visit => {
+  }
+  function render() {
+    const rows = visibleVisits().map(visit => {
       const actions = ui.element('div', null, { class: 'toolbar' });
       actions.append(ui.button('تعديل', () => { fill(visit); input.teacher.focus(); }),
         ui.button('طباعة', () => print(visit)),
+        ui.button('Excel', () => {
+          try { ui.downloadExcel(`استمارة زيارة صفية - ${visit.teacher}`, ['البند', 'تفاصيل الزيارة'],
+            fields.map(([key, label]) => [label, visit[key]]), [28, 62], 'B'); }
+          catch (error) { panel.status.textContent = error.message; }
+        }),
         ui.button('حذف', async () => {
           if (await persist(records.filter(record => record.id !== visit.id))) {
             removed = visit;
@@ -91,7 +98,11 @@ globalThis.TaqareeriClassroomVisits = (ui, school) => {
     }
   });
   undo.hidden = true;
-  panel.controls.append(undo, ui.button('جلب أسماء المعلمين', () => panel.run(async (signal, update) => {
+  panel.controls.append(undo, ui.button('تنزيل Excel', () => {
+    try { ui.downloadExcel(title, fields.map(([, label]) => label),
+      visibleVisits().map(visit => fields.map(([key]) => visit[key])), undefined, 'A'); }
+    catch (error) { panel.status.textContent = error.message; }
+  }), ui.button('جلب أسماء المعلمين', () => panel.run(async (signal, update) => {
     const roster = await school.loadTeachers(signal);
     suggestions.replaceChildren(...roster.teachers.map(teacher => ui.element('option', null, { value: teacher.name })));
     update(`قُرئ ${roster.teachers.length} معلّمًا`);

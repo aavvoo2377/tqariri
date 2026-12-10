@@ -377,6 +377,8 @@ globalThis.TaqareeriSchoolTimetable = (shadow, school, listSubjectClasses) => {
   stop.addEventListener('click', () => active?.abort());
   get('close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => active?.abort());
+  globalThis.TaqareeriReportWorkbook.bind(print, () => globalThis.TaqareeriReportWorkbook.downloadTables(
+    get('title').value.trim() || title, preview, [['المدرسة', get('school').value.trim()], ['بداية الأسبوع', result.dates[0]]]), status);
   print.addEventListener('click', () => {
     if (!result || print.disabled) return;
     if (!globalThis.TaqareeriPrint(preview.firstElementChild, document.createElement('div'), result.dates[0], '',

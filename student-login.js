@@ -688,6 +688,8 @@ globalThis.TaqareeriStudentLogin = (shadow, school, listStudents, readerRole) =>
     if (report) render();
   });
   get('search').addEventListener('input', () => { if (report) render(); });
+  globalThis.TaqareeriReportWorkbook.bind(get('print'), () => globalThis.TaqareeriReportWorkbook.downloadTables(
+    title, get('result'), [['تاريخ التقرير', report.today], ['تغطية القائمة', report.rosterIncomplete ? 'جزئية' : 'مكتملة']]), status);
   get('print').addEventListener('click', () => {
     if (!report) return;
     const printCounts = document.createElement('div');

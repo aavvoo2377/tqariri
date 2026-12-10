@@ -12,6 +12,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool, curr
         <button id="placement-pull" type="button">جلب ملف الإرشاد من نور</button>
         <button id="placement-reconnect" type="button" hidden>إعادة تحميل صفحة مدرستي</button>
         <button id="placement-refresh" type="button">تحديث فصول مدرستي</button>
+        <button id="placement-excel" type="button" disabled>تنزيل Excel</button>
       </div>
       <p id="placement-status" role="status"></p>
       <div id="placement-counts" class="counts"></div>
@@ -136,6 +137,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool, curr
     get('file').disabled = fixed;
     get('pull').disabled = fixed;
     get('refresh').disabled = fixed;
+    get('excel').disabled = fixed || (!classes.length && !groups.size);
     get('close').disabled = running;
     get('start').disabled = fixed || !mappings.size || incomplete || (fromNoor && sourceSchool !== currentSchool());
     get('stop').hidden = !running;
@@ -533,6 +535,16 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool, curr
   });
   dialog.addEventListener('close', () => { if (pending) clearConfirmation(); });
   get('refresh').addEventListener('click', refresh);
+  get('excel').addEventListener('click', () => {
+    if (get('excel').disabled) return;
+    const noor = { label: 'فصول نور', headings: ['الفصل', 'عدد الطلاب', 'الربط'], rows: [...groups.values()]
+      .map(group => [group.title, group.students.length, mappings.has(group.key) ? 'مرتبط' : 'بانتظار الربط']) };
+    const review = { label: 'المراجعة', headings: ['الملاحظة'], rows: [...get('review').querySelectorAll('li')].map(item => [item.textContent]) };
+    try {
+      globalThis.TaqareeriReportWorkbook.downloadTables('تقرير تسكين الطلاب في الفصول', get('classes').closest('table'),
+        [...get('counts').children].map(badge => ['الملخص', badge.textContent]), [noor, review].filter(sheet => sheet.rows.length));
+    } catch (error) { get('status').textContent = error.message; }
+  });
   return async (direct = false) => {
     if (!dialog.open) dialog.showModal();
     if ((!classes.length || classesSchool !== currentSchool()) && !refreshing) await refresh();
