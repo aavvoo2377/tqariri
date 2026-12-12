@@ -647,5 +647,54 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     sources.pageFailures += links.length - next;
     return { details: results, sources, subjectDetails };
   }
-  return Object.assign(read, { lessonIdentifiers });
+  async function readMissingSubjectDetails(rows, signal, onProgress) {
+    const jobs = new Map();
+    for (const row of rows) for (const day of row.days) {
+      if (day.error || day.holiday) continue;
+      day.periods.forEach((lesson, slot) => {
+        const href = day.links?.[slot];
+        if (!href || !lesson || lesson.subject || lesson.state === 'unprepared') return;
+        if (!jobs.has(href)) jobs.set(href, Object.fromEntries(identifiers.map(name => [name, new Set()])));
+        const expected = jobs.get(href);
+        for (const name of identifiers) {
+          const id = day.componentIds?.[slot]?.[name];
+          if (id) expected[name].add(id);
+        }
+      });
+    }
+    const links = [...jobs];
+    const details = new Map();
+    if (!links.length) return details;
+    const batchSignal = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+    const sources = { recoveredRequests: 0 };
+    let next = 0;
+    let done = 0;
+    onProgress(done, links.length);
+    await Promise.all(Array.from({ length: Math.min(8, links.length) }, async () => {
+      while (next < links.length && !batchSignal.aborted) {
+        const [href, expected] = links[next++];
+        const url = validUrl(href, location.href, lessonPath);
+        try {
+          if (!url || identifiers.some(name => expected[name].size > 1)) continue;
+          const item = await readReply(url, {}, doc => {
+            const fromPage = lessonIdentifiers(doc, url.href);
+            if (identifiers.some(name => fromPage[name] && expected[name].size && !expected[name].has(fromPage[name]))) return {};
+            const fields = readLessonNames(doc);
+            const { subjectId } = goalLookup(doc);
+            return { ...fields, subjectId, lessonId: fromPage.TreeId };
+          }, batchSignal, sources);
+          if (item && (item.subject || item.subjectId || item.lessonId)) details.set(href, item);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!batchSignal.aborted) throw error;
+        } finally {
+          if (!signal.aborted) onProgress(++done, links.length);
+        }
+      }
+    }));
+    signal.throwIfAborted();
+    return details;
+  }
+
+  return Object.assign(read, { lessonIdentifiers, readMissingSubjectDetails });
 })();

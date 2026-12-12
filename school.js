@@ -886,12 +886,14 @@ globalThis.TaqareeriSchool = (() => {
       if (positiveId(row.lessonId) && positiveId(row.lessonContentId)) state = row.meeting ? 'sync' : 'async';
       else if (row.lessonId === null && row.lessonContentId === null) state = 'unprepared';
       const title = displayName(row.title);
-      const subject = displayName(row.subject) || displayName(row.subjectTitle);
       const prepared = state === 'sync' || state === 'async';
+      // GetCal can repeat the lesson title in SubjectName while SubjectTitle still carries the course.
+      const subject = [row.subject, row.subjectTitle].map(displayName).find(name => name
+        && (!prepared || name === 'نشاط' || subjectTextKey(name) !== subjectTextKey(title))) ?? '';
       periods[slot - 1] = {
         classroom: displayName(row.classroom),
         state: subject === 'نشاط' ? 'prepared' : state,
-        subject: prepared && subject !== 'نشاط' && normalize(title) === normalize(subject) ? '' : subject,
+        subject,
         title: prepared && subject !== 'نشاط' ? title : '',
         confirmedSlot: true,
         attendance: row.attendance,
