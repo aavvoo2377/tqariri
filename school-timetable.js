@@ -15,6 +15,7 @@ globalThis.TaqareeriSchoolTimetable = (shadow, school, listSubjectClasses) => {
     .school-matrix tbody tr { height: 2.65em; }
     .school-matrix table[data-with-material] tbody tr { height: 4.6em; }
     .school-matrix .matrix-name { text-align: right; padding-inline: 3px; }
+    .school-matrix .matrix-name .matrix-label { font-size: 1.35em; font-weight: 700; }
     .school-matrix .matrix-total { white-space: nowrap; }
     .school-matrix .matrix-band { background: #ececec; }
     .school-matrix .matrix-day-start { border-inline-start-width: 1.05pt; }
@@ -26,8 +27,10 @@ globalThis.TaqareeriSchoolTimetable = (shadow, school, listSubjectClasses) => {
     .school-matrix .matrix-duty { color: #fff; background: #191919; }
     .school-matrix .matrix-unread.matrix-day-end { background: #d9e6e3; }
     .school-matrix .matrix-duty.matrix-day-end { background: #325954; }
-    .school-matrix .matrix-footer { display: flex; justify-content: space-between; gap: 10mm; margin: 3mm 0 0; font-size: 8.5pt; }
+    .school-matrix .matrix-footer { display: grid; grid-template-columns: 1fr auto 1fr; gap: 5mm; margin: 3mm 0 0; font-size: 8.5pt; }
     .school-matrix .matrix-footer p { margin: 0; }
+    .school-matrix .matrix-manager { grid-column: 2; text-align: center; }
+    .school-matrix .matrix-footer-no-manager { display: block; }
   `;
   const printStyles = styles + `
     @page { size: A4 landscape; margin: 5mm; }
@@ -56,6 +59,11 @@ globalThis.TaqareeriSchoolTimetable = (shadow, school, listSubjectClasses) => {
     #school-timetable .matrix-teacher-list label { display: flex; align-items: center; gap: 6px; }
     #school-timetable .school-matrix { overflow: auto; background: #fff; border: 1px solid #d4e0dd; padding: 12px; }
     #school-timetable .matrix-paper { min-width: 1000px; }
+    #school-timetable .matrix-print-options { display:flex;align-items:center;gap:18px;flex-wrap:wrap;border:1px solid #cadfd6;border-radius:12px;padding:14px 16px;margin-block:14px;background:#fff; }
+    #school-timetable .matrix-print-options legend {color:#176456;font-weight:700;padding-inline:7px;}
+    #school-timetable .matrix-print-options label {display:flex;align-items:center;gap:8px;}
+    #school-timetable .matrix-print-options label:last-child {padding:9px 12px;border-radius:8px;background:#f0f6f3;}
+    #school-timetable .matrix-print-options input[type=checkbox] {accent-color:#176456;width:17px;height:17px;}
   `);
   shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, screen];
 
@@ -70,10 +78,14 @@ globalThis.TaqareeriSchoolTimetable = (shadow, school, listSubjectClasses) => {
         <label>عنوان الجدول <input data-title type="text" value="${title}"></label>
         <label>اسم المدرسة <input data-school type="text"></label>
         <label>بداية الأسبوع <input data-week type="date" required></label>
-        <label>عرض الخلايا <select data-format><option value="classes">الفصول فقط</option><option value="material">الفصول مع المادة</option></select></label>
         <label>شعار المدرسة <input data-logo type="file" accept="image/png,image/jpeg,image/webp"></label>
         <button type="button" data-clear-logo hidden>إزالة الشعار</button>
       </div>
+      <fieldset class="matrix-print-options">
+        <legend>خيارات طباعة الجدول العام</legend>
+        <label>محتوى الجدول <select data-format><option value="classes">الفصول فقط</option><option value="material">المواد والفصول</option></select></label>
+        <label><input data-hide-manager type="checkbox">إزالة اسم المدير</label>
+      </fieldset>
       <div class="toolbar">
         <button class="primary" type="button" data-load>جلب الجداول</button>
         <button type="button" data-stop hidden>إيقاف الجلب</button>
@@ -119,7 +131,7 @@ globalThis.TaqareeriSchoolTimetable = (shadow, school, listSubjectClasses) => {
     return node;
   }
 
-  function createMatrix({ rows, dates, heading, name, image, subjects }) {
+  function createMatrix({ rows, dates, heading, name, image, subjects, hideManager = false }) {
     const sheet = document.createElement('section');
     sheet.className = 'school-matrix';
     const paper = document.createElement('div');
@@ -211,8 +223,8 @@ globalThis.TaqareeriSchoolTimetable = (shadow, school, listSubjectClasses) => {
     footer.className = 'matrix-footer';
     const effective = addText(footer, 'p', 'يُعمل بهذا الجدول من تاريخ ');
     addText(effective, 'bdi', dates[0]).dir = 'ltr';
-    const signature = addText(footer, 'p', 'مدير المدرسة ........................');
-    signature.append(document.createElement('br'), 'التوقيع ........................');
+    if(!hideManager){const signature = addText(footer, 'p', 'مدير المدرسة ........................','matrix-manager');signature.append(document.createElement('br'), 'التوقيع ........................');}
+    else footer.classList.add('matrix-footer-no-manager');
     paper.append(footer);
     if (rows.some(row => row.days.some(day => day.error && !day.empty))) {
       addText(paper, 'small', '؟ تعذّرت القراءة. * المجموع من الأيام المقروءة فقط.');
@@ -268,6 +280,7 @@ globalThis.TaqareeriSchoolTimetable = (shadow, school, listSubjectClasses) => {
     preview.replaceChildren(createMatrix({
       rows, dates: result.dates, heading: get('title').value.trim() || title, name: schoolInput.value.trim(), image: logo,
       subjects: get('format').value === 'material',
+      hideManager: get('hide-manager').checked,
     }));
   }
 
@@ -335,6 +348,7 @@ globalThis.TaqareeriSchoolTimetable = (shadow, school, listSubjectClasses) => {
 
   for (const field of [get('title'), schoolInput]) field.addEventListener('change', refresh);
   get('format').addEventListener('change', refresh);
+  get('hide-manager').addEventListener('change', refresh);
   teacherList.addEventListener('change', ({ target }) => {
     if (!target.matches('input[type="checkbox"]')) return;
     const index = Number(target.value);

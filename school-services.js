@@ -163,6 +163,27 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     .school-service [contenteditable] { min-width: 72px; background: #fff; }
     .school-service .sheet-grid { min-width: var(--sheet-screen-width); }
     .school-service [data-sheet-details] { flex-basis: 100%; }
+    #school-service-sheets [data-sheet-options] {
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
+      padding: 14px; border: 1px solid #d5e3df; border-radius: 12px; background: #fff;
+    }
+    #school-service-sheets .sheet-settings-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
+    #school-service-sheets [data-sheet-details] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; padding-block-start: 12px; border-top: 1px solid #e2ebe8; }
+    #school-service-sheets [data-sheet-options] label { display: grid; align-content: start; gap: 5px; min-width: 0; font-size: 13px; }
+    #school-service-sheets [data-sheet-options] :is(input:not([type="checkbox"]), select) {
+      box-sizing: border-box; width: 100%; min-width: 0; height: 38px; margin: 0; padding: 6px 9px; font: inherit; font-weight: 400;
+    }
+    #school-service-sheets .sheet-display-options { display: flex; flex-wrap: wrap; gap: 12px 24px; padding-block-start: 11px; border-top: 1px solid #e2ebe8; }
+    #school-service-sheets .sheet-display-options label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+    #school-service-sheets .sheet-display-options input { margin: 0; accent-color: #136b60; }
+    #school-service-sheets [data-custom-label], #school-service-sheets [data-exam-options] { grid-column: 1 / -1; }
+    #school-service-sheets [data-exam-options] { display: grid; }
+    @media (max-width: 720px) {
+      #school-service-sheets :is(.sheet-settings-grid, [data-sheet-details]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 420px) {
+      #school-service-sheets :is(.sheet-settings-grid, [data-sheet-details]) { grid-template-columns: minmax(0, 1fr); }
+    }
     .school-service .metric { color: #154e45; background: #e7f4ee; border: 1px solid #cde3d8; }
     ${engagementTableStyles}
     #school-service-engagement .engagement-class + .engagement-class { margin-top: 14px; }
@@ -715,13 +736,15 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
           <label>اسم المدرسة <input type="text" data-engagement-school maxlength="150"></label>
           <label><input type="checkbox" data-engagement-logo> إظهار شعار وزارة التعليم</label>
         </div>` : ''}
-        ${isSheet ? `<div class="toolbar" data-sheet-options hidden>
+        ${isSheet ? `<div data-sheet-options hidden>
+          <div class="sheet-settings-grid">
           <label>الفصل <select data-class></select></label>
           <label>نوع الكشف <select data-template>${Object.keys(templates).map(label => `<option>${label}</option>`).join('')}</select></label>
           <label>شكل الخانات <select data-sheet-layout><option value="plain">عادي</option><option value="squares">مربعات</option></select></label>
           <label>اتجاه الطباعة <select data-sheet-orientation><option value="landscape">عرضي</option><option value="portrait">طولي</option></select></label>
           <label data-custom-label hidden>عناوين الأعمدة <input data-custom maxlength="220" placeholder="افصل بين العناوين بفاصلة"></label>
-          <div class="toolbar" data-sheet-details>
+          </div>
+          <div data-sheet-details>
             <label>الإدارة التعليمية <input data-sheet-administration maxlength="150"></label>
             <label>مكتب التعليم <input data-sheet-office maxlength="150"></label>
             <label>اسم المدرسة <input data-sheet-school maxlength="150"></label>
@@ -729,10 +752,12 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
             <label>العام الدراسي <input data-sheet-year maxlength="40"></label>
             <label>المادة <input data-sheet-subject maxlength="120"></label>
             <label>اسم المعلّم <input data-sheet-teacher maxlength="120"></label>
+          </div>
+          <div class="sheet-display-options">
             <label><input type="checkbox" data-sheet-logo> إظهار شعار وزارة التعليم</label>
             <label><input type="checkbox" data-sheet-signature> إظهار خانة توقيع المعلّم</label>
           </div>
-          <div class="toolbar" data-exam-options hidden>
+          <div data-exam-options hidden>
             <label>مسمّى الاختبار <input data-exam-title maxlength="140" placeholder="كشف رصد درجة اختبار الفترة"></label>
           </div>
         </div>` : ''}
