@@ -186,6 +186,8 @@
           ${serviceCard('cumulative', '▥', 'مؤشرات المعلمين التراكمية', 'إحصاءات الفصل الدراسي حسب المعلم والمقرر')}
           ${serviceCard('classroom-visits', '✎', 'التغذية الراجعة والزيارات الصفية', 'سجل الزيارات والملاحظات واستمارات الطباعة')}
           ${serviceCard('performance', '▤', 'تقرير أداء المعلمين', 'التحضير وإسناد التكليفات والتصحيح')}
+          ${serviceCard('compare-teachers', '▥', 'مقارنة أداء المعلمين', 'مقارنة مؤشرات المعلمين خلال فترة محددة')}
+          ${serviceCard('compare-weeks', '↗', 'مقارنة الأسابيع', 'تطور أداء المدرسة من أسبوع إلى آخر')}
         </div></section>
       </div>
     </dialog>
@@ -749,6 +751,13 @@
     dialog.showModal();
     if (!current && !controller) load();
   }));
+  for (const mode of ['teachers', 'weeks']) {
+    let openComparison;
+    get('service-compare-' + mode).addEventListener('click', () => {
+      openComparison ??= globalThis.TaqareeriComparison(shadow, school, mode);
+      showService(openComparison);
+    });
+  }
   get('service-weekly').addEventListener('click', () => showService(openWeekly));
   get('service-comprehensive').addEventListener('click', () => {
     openComprehensive ??= globalThis.TaqareeriWeekly(shadow, school, globalThis.TaqareeriComprehensive(shadow), openDataCheck.listSubjectClasses);

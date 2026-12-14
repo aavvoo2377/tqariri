@@ -1549,6 +1549,16 @@ globalThis.TaqareeriSchool = (() => {
       const abbreviated = firstLast(first);
       return abbreviated && matches.get(abbreviated) === 1 && firstLast(second) === abbreviated;
     }
+    // A class grid may expose the selected course without a teacher label.
+    const occupancy = new Map();
+    const slotKey = (lesson, day, slot) => [lesson.classroomId, day, lesson.nativeSlot ?? slot].join(':');
+    if (inferFromWeek) for (const row of rows) row.days.forEach((day, index) => {
+      day.periods.forEach((lesson, slot) => {
+        if (!lesson?.classroomId) return;
+        const key = slotKey(lesson, index, slot);
+        occupancy.set(key, (occupancy.get(key) ?? 0) + 1);
+      });
+    });
     for (const row of rows) row.days.forEach((day, dayIndex) => {
       day.periods.forEach((lesson, slot) => {
         if (!lesson || lesson.subject === 'نشاط') return;
@@ -1585,6 +1595,12 @@ globalThis.TaqareeriSchool = (() => {
         const fromCurrentGrid = date >= sunday && date <= shiftDate(sunday, 4);
         if (!room || !fromCurrentGrid) return;
         const entry = room.slots.get(`${weekday(date)}:${lesson.nativeSlot ?? slot}`);
+        if (entry?.subject && !entry.teacher && lesson.confirmedSlot && room.classroomId
+            && room.classroomId === lesson.classroomId && occupancy.get(slotKey(lesson, dayIndex, slot)) === 1
+            && (!lesson.subjectId || !entry.subjectId || lesson.subjectId === entry.subjectId)) {
+          lesson.subject = entry.subject;
+          return;
+        }
         if (entry?.subject && sameTeacher(row.name, entry.teacher)) {
           lesson.subject = entry.subject;
           return;
