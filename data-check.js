@@ -245,6 +245,24 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     return forward && (!target || target.pathname !== url.pathname || target.href === url.href) ? forward : null;
   }
 
+  function placementTitle(control, target, pageUrl) {
+    const id = url => url.pathname.split('/').filter(Boolean).at(-1);
+    for (let block = control.parentElement; block && block.tagName !== 'BODY'; block = block.parentElement) {
+      const shared = [...block.querySelectorAll(controls)].some(node => {
+        const url = link(node, pageUrl);
+        return url && classStudentsRoute.test(url.pathname) && id(url) !== id(target);
+      });
+      if (shared) break;
+      if (block.dataset.classroomName) return block.dataset.classroomName;
+      const names = [...block.querySelectorAll('[data-classroom-name],.card-title,h2,h3,h4,h5,h6')]
+        .map(node => (node.dataset.classroomName || node.textContent).trim()).filter(Boolean);
+      const title = names.find(name => /مقررات العام|الثانوية|المرحلة|السنة|المسار|الصف/.test(name));
+      if (title) return title;
+      if (block.matches('.card,.box,tr') && names.length === 1) return names[0];
+    }
+    return '';
+  }
+
   function classCard(control, forPlans = false) {
     const titlePattern = forPlans ? /المرحلة|الصف|الفصل|الثانوية|السنة|المسار/ : /المرحلة|الصف|الفصل/;
     for (let block = control.parentElement; block && block.tagName !== 'BODY'; block = block.parentElement) {
@@ -581,18 +599,19 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
           const matchesRecord = forPlans ? classSchedule || classStudentsRoute.test(target.pathname)
             : classroomStudents ? classStudentsRoute.test(target.pathname) : detailLink(group, target, pageUrl, control);
           if (!matchesRecord || (!forPlans && records.has(target.href))) continue;
-          const classTitle = group === 'classes' ? classCard(control, forPlans) : null;
-          if (!row && !classTitle) continue;
+          const placementName = classroomStudents === 'placement' ? placementTitle(control, target, pageUrl) : '';
+          const classTitle = group === 'classes' && classroomStudents !== 'placement' ? classCard(control, forPlans) : null;
+          if (!row && !classTitle && !placementName) continue;
           const heading = row?.closest('table')?.tHead?.rows[0];
           const nameIndex = heading ? [...heading.cells].findIndex(cell => {
             const label = normalize(cell.textContent);
             return /^(?:الاسم(?: الكامل)?|اسم (?:الطالب|المعلم|الفصل))$/.test(label)
               || (group === 'classes' && label === 'الفصل');
           }) : -1;
-          const label = classTitle?.dataset.classroomName || classTitle?.textContent || row?.dataset.studentName || row?.dataset.teacherName || row?.dataset.classroomName
+          const label = placementName || classTitle?.dataset.classroomName || classTitle?.textContent || row?.dataset.studentName || row?.dataset.teacherName || row?.dataset.classroomName
             || row?.cells?.[nameIndex]?.textContent || row?.querySelector('[data-name], .card-title, h3, h4, h5')?.textContent
             || [...row?.querySelectorAll('td') ?? []].find(cell => /\p{L}/u.test(cell.textContent))?.textContent;
-          const name = loginRoster ? label?.replace(/\s+/g, ' ').trim() : normalize(label);
+          const name = loginRoster || classroomStudents === 'placement' ? label?.replace(/\s+/g, ' ').trim() : normalize(label);
           if (name) {
             if (forPlans) {
               if (classSchedule || !records.has(name)) records.set(name, { name, url: classSchedule ? target : null });
@@ -898,7 +917,19 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
   }
 
   return Object.assign(() => dialog.showModal(), {
-    listPlacementClasses: signal => discoverRecords('classes', signal, true),
+    async listPlacementClasses(signal) {
+      const result = await discoverRecords('classes', signal, 'placement');
+      const byId = new Map();
+      for (const room of result.records) {
+        const id = room.url.pathname.split('/').filter(Boolean).at(-1);
+        if (byId.has(id)) continue;
+        const short = room.name.split(/مقررات العام الدراسي\s*[-–—]\s*/).at(-1);
+        const name = short === room.name && /المرحلة|الثانوية|الصف|السنة|المسار/.test(short)
+          ? short.split(/\s*[-–—]\s*/).at(-1) : short;
+        byId.set(id, { ...room, name: name.trim() || room.name, fullName: room.name });
+      }
+      return { ...result, records: [...byId.values()] };
+    },
     listPlanClasses: signal => discoverRecords('classes', signal, false, null, true),
     listSubjectClasses,
     listLoginStudents,

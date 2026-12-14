@@ -166,6 +166,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool, curr
       button.dataset.room = id;
       button.disabled = fixed || !groups.size;
       button.textContent = room.name;
+      button.title = room.fullName || room.name;
       row.insertCell().append(button);
       row.insertCell().textContent = groups.get(group)?.title ?? '—';
       row.insertCell().textContent = state?.label ?? (group ? 'جاهز للمراجعة' : 'بانتظار الربط');
@@ -190,13 +191,16 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool, curr
       const result = await listClasses(AbortSignal.timeout(55000));
       if (scope !== currentSchool()) throw Error('تغيّرت المدرسة أثناء قراءة الفصول.');
       classes = result.records;
+      const repeated = new Set(classes.filter((room, index) =>
+        classes.findIndex(other => other.name === room.name) !== index).map(room => room.name));
       classesSchool = scope;
       incomplete = result.incomplete;
       const available = new Set(classes.map(room => room.url.href));
       for (const [group, href] of mappings) if (!available.has(href)) mappings.delete(group);
       get('status').textContent = incomplete
         ? accessMessage
-        : `تم جلب ${classes.length} فصلًا من مدرستي.`;
+        : `تم جلب ${classes.length} فصلًا من مدرستي.` + (repeated.size
+          ? ` توجد معرّفات مختلفة بنفس الاسم: ${[...repeated].join('، ')}. مرّر المؤشر على الاسم لمراجعة المسار الكامل.` : '');
     } catch (error) {
       incomplete = true;
       get('status').textContent = scope !== currentSchool() ? error.message

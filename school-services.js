@@ -108,6 +108,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     .student-sheet.sheet-plain .sheet-entry { min-height: 1.2em; overflow-wrap: anywhere; }
   `;
   const sheetPrintStyles = `
+    .sheet-page + .sheet-page { break-before: page; }
     .student-sheet-masthead { display: grid; grid-template-columns: minmax(0, 1fr) 30mm minmax(0, 1fr);
       align-items: center; gap: 4pt 9pt; margin: 0 0 4pt; color: #153e40; text-align: center; }
     .student-sheet-masthead :is(.sheet-administration, .sheet-period) { display: grid; gap: 2pt; min-width: 0; overflow-wrap: anywhere; }
@@ -167,6 +168,9 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
       padding: 14px; border: 1px solid #d5e3df; border-radius: 12px; background: #fff;
     }
+    #school-service-sheets [data-class-picks][hidden] { display: none; }
+    #school-service-sheets .student-sheet caption { background: #e4f0eb; padding: 8px; font-weight: bold; text-align: right; }
+    #school-service-sheets .student-sheet + .student-sheet { margin-top: 16px; }
     #school-service-sheets .sheet-settings-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
     #school-service-sheets [data-sheet-details] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; padding-block-start: 12px; border-top: 1px solid #e2ebe8; }
     #school-service-sheets [data-sheet-options] label { display: grid; align-content: start; gap: 5px; min-width: 0; font-size: 13px; }
@@ -744,6 +748,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
           <label>اتجاه الطباعة <select data-sheet-orientation><option value="landscape">عرضي</option><option value="portrait">طولي</option></select></label>
           <label data-custom-label hidden>عناوين الأعمدة <input data-custom maxlength="220" placeholder="افصل بين العناوين بفاصلة"></label>
           </div>
+          <div class="sheet-display-options" data-class-picks hidden></div>
           <div data-sheet-details>
             <label>الإدارة التعليمية <input data-sheet-administration maxlength="150"></label>
             <label>مكتب التعليم <input data-sheet-office maxlength="150"></label>
@@ -783,18 +788,19 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     const sheetLayouts = new Map([[trackingTemplate, 'squares']]);
     const sheetOrientations = new Map([[periodExamTemplate, 'portrait']]);
     const sheetDrafts = new Map();
-    let activeSheet;
+    let sheetClasses = [];
 
     function saveSheetEntries() {
-      const table = result.querySelector('.student-sheet');
-      if (!activeSheet || !table) return;
-      const entries = sheetDrafts.get(activeSheet) ?? new Map();
-      for (const entry of table.querySelectorAll('[data-sheet-entry]')) {
-        if (entry.textContent) entries.set(entry.dataset.sheetEntry, entry.textContent);
-        else entries.delete(entry.dataset.sheetEntry);
+      for (const table of result.querySelectorAll('.student-sheet')) {
+        const activeSheet = table.dataset.draft;
+        const entries = sheetDrafts.get(activeSheet) ?? new Map();
+        for (const entry of table.querySelectorAll('[data-sheet-entry]')) {
+          if (entry.textContent) entries.set(entry.dataset.sheetEntry, entry.textContent);
+          else entries.delete(entry.dataset.sheetEntry);
+        }
+        if (entries.size) sheetDrafts.set(activeSheet, entries);
+        else sheetDrafts.delete(activeSheet);
       }
-      if (entries.size) sheetDrafts.set(activeSheet, entries);
-      else sheetDrafts.delete(activeSheet);
     }
 
     function drawSheetTable(table, columns, rows, options) {
@@ -802,7 +808,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       const grouped = layout === 'squares' && !periodExam && columns.length > 1;
       const headers = ['م', ...columns];
       const labels = columns.slice(1);
-      const drafts = sheetDrafts.get(activeSheet);
+      const drafts = sheetDrafts.get(table.dataset.draft);
       const plain = !grouped && !periodExam;
       const bands = ['#e6efdc', '#dfeaf4', '#f8ebd6', '#e8e2f2'];
       table.className = grouped ? 'student-sheet sheet-grid' : plain ? 'student-sheet sheet-plain' : 'student-sheet';
@@ -867,11 +873,10 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       }
       metrics.hidden = !metrics.childElementCount;
     }
-    function draw(columns, rows, sheetOptions) {
+    function draw(columns, rows) {
       drawMetrics(data.metrics ?? []);
       const table = document.createElement('table');
-      if (sheetOptions) drawSheetTable(table, columns, rows, sheetOptions);
-      else {
+      {
         addRow(table.createTHead(), ['م', ...columns], true);
         const body = table.createTBody();
         rows.forEach((row, index) => addRow(body, [index + 1, ...row], false));
@@ -961,16 +966,34 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       get('custom-label').hidden = type !== 'مخصص';
       get('exam-options').hidden = !periodExam;
       const columns = type === 'مخصص' ? get('custom').value.split(/[,،]/).map(value => value.trim()).filter(Boolean).slice(0, 8) : templates[type];
-      activeSheet = JSON.stringify([selected, type, columns]);
-      const students = roster.records.filter(record => record.classroom === selected)
-        .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+      const picks = get('class-picks');
+      picks.hidden = selected !== '@picked';
+      const classes = selected === '@all' ? sheetClasses : selected === '@picked'
+        ? [...picks.querySelectorAll('input:checked')].map(input => input.value) : [selected];
       const title = type === 'الدرجات' ? 'كشف الدرجات' : type === 'مخصص' ? 'كشف متابعة مخصص' : type;
-      data = { title, periodExam, classroom: selected, partial: roster.incomplete, studentCount: students.length,
-        note: [selected, type, roster.incomplete ? 'تغطية القائمة جزئية.' : ''].filter(Boolean).join(' · '),
-        metrics: [['الطلاب', students.length]] };
-      draw([periodExam ? 'الاسم' : 'اسم الطالب', ...columns], students.map(({ name }) => [name]), { layout, periodExam, tracking: type === trackingTemplate });
+      let total = 0;
+      const tables = classes.map(classroom => {
+        const students = roster.records.filter(record => record.classroom === classroom)
+          .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+        total += students.length;
+        const table = document.createElement('table');
+        table.dataset.draft = JSON.stringify([classroom, type, columns]);
+        drawSheetTable(table, [periodExam ? 'الاسم' : 'اسم الطالب', ...columns], students.map(({ name }) => [name]),
+          { layout, periodExam, tracking: type === trackingTemplate });
+        table.createCaption().textContent = classroom;
+        return table;
+      });
+      const label = classes.length === 1 ? classes[0] : 'عدد الفصول ' + classes.length;
+      data = { title, periodExam, classroom: classes.join('، '), partial: roster.incomplete,
+        note: classes.length ? [label, type, roster.incomplete ? 'تغطية القائمة جزئية.' : ''].filter(Boolean).join(' · ')
+          : 'حدّد فصلًا واحدًا على الأقل للطباعة.' };
+      status.textContent = data.note;
+      drawMetrics([['الطلاب', total]]);
+      result.replaceChildren(...tables);
+      result.hidden = print.disabled = !total;
     }
     if (isSheet) {
+      get('class-picks').addEventListener('change', drawSheet);
       get('class').addEventListener('change', drawSheet);
       get('template').addEventListener('change', drawSheet);
       get('custom').addEventListener('change', drawSheet);
@@ -1026,8 +1049,18 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
           if (sheetScope !== scope || !schoolField.value.trim()) schoolField.value = school.currentSchoolName(scope);
           sheetScope = scope;
           sheetDrafts.clear();
-          activeSheet = undefined;
-          get('class').replaceChildren(...classes.map(name => new Option(name, name)));
+          sheetClasses = classes;
+          get('class').replaceChildren(new Option('جميع الفصول', '@all'), new Option('حسب التحديد', '@picked'),
+            ...classes.map(name => new Option(name, name)));
+          get('class').value = classes[0];
+          get('class-picks').replaceChildren(...classes.map(name => {
+            const label = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.value = name;
+            label.append(input, name);
+            return label;
+          }));
           get('sheet-options').hidden = false;
           drawSheet();
         } else if (isDashboard) {
@@ -1066,9 +1099,23 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     get('close').addEventListener('click', () => dialog.close());
     get('stop').addEventListener('click', () => operation?.abort());
     dialog.addEventListener('close', () => operation?.abort());
-    function prepareSheet(content, orientation, printDate) {
+    function prepareSheets(copy, orientation, printDate) {
+      const title = copy.ownerDocument.querySelector('body > h1');
+      title.remove();
+      return Promise.all([...copy.querySelectorAll('table')].map(table => {
+        const page = copy.ownerDocument.createElement('section');
+        page.className = 'sheet-page';
+        table.replaceWith(page);
+        const heading = title.cloneNode(true);
+        page.append(heading, table);
+        return prepareSheet(table, orientation, printDate, heading);
+      }));
+    }
+
+    function prepareSheet(content, orientation, printDate, heading) {
       const doc = content.ownerDocument;
-      const heading = doc.querySelector('body > h1');
+      const className = content.caption.textContent;
+      content.deleteCaption();
       heading.classList.add('student-sheet-title');
 
       const masthead = doc.createElement('header');
@@ -1114,10 +1161,10 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       const context = doc.createElement('p');
       context.className = 'student-sheet-context';
       const classroom = doc.createElement('strong');
-      classroom.textContent = 'الفصل ' + data.classroom;
+      classroom.textContent = 'الفصل ' + className;
       const count = doc.createElement('span');
       count.className = 'student-sheet-count';
-      count.textContent = `عدد الطلاب ${data.studentCount}`;
+      count.textContent = `عدد الطلاب ${content.tBodies[0].rows.length}`;
       context.append(classroom, count);
       if (data.partial) {
         const coverage = doc.createElement('span');
@@ -1243,7 +1290,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
         if (!printEngagement()) status.textContent = 'اسمح بفتح نافذة الطباعة في Chrome.';
         return;
       }
-      const content = isDashboard ? metrics : result.querySelector('table');
+      const content = isDashboard ? metrics : isSheet ? result : result.querySelector('table');
       const counts = isDashboard || isSheet ? document.createElement('div') : metrics;
       const orientation = isSheet && get('sheet-orientation').value === 'portrait' ? 'portrait' : 'landscape';
       const title = data.periodExam && get('exam-title').value.trim() || data.title || config.title;
@@ -1252,7 +1299,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
         ? studentSheetStyles + sheetPrintStyles + `@page { size: A4 ${orientation}; margin: 8mm; }`
           + (orientation === 'landscape' ? landscapeSheetGrid : portraitSheetPage) : '';
       if (!globalThis.TaqareeriPrint(content, counts, printDate, isSheet ? '' : data.note, title, styles,
-        isSheet ? table => prepareSheet(table, orientation, printDate) : undefined)) {
+        isSheet ? copy => prepareSheets(copy, orientation, printDate) : undefined)) {
         status.textContent = 'اسمح بفتح نافذة الطباعة في Chrome.';
       }
     });
