@@ -34,22 +34,48 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     .dashboard-card { min-width: 0; background: #fff; border: 1px solid #d8e7e1; border-block-start: 3px solid var(--accent, #28577a);
       border-radius: 13px; padding: 12px; display: grid; align-content: start; gap: 9px; }
     .dashboard-card h2 { font-size: 1em; margin: 0; }
-    .dashboard-card-note { min-height: 2.65em; margin: 0; color: #425e5f; font-size: .84em; }
+    .dashboard-card-note { min-height: 0; margin: 0; color: #425e5f; font-size: .84em; }
     .dashboard-indicators { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .dashboard-indicator { text-align: center; min-width: 0; margin: 0; display: grid; justify-items: center; gap: 4px; }
-    .dashboard-gauge { display: grid; place-items: center; width: min(92px, 100%); aspect-ratio: 1; margin: 0 auto; border-radius: 50%;
-      background: conic-gradient(var(--meter-color) 0 var(--progress), #e5efed var(--progress) 100%); print-color-adjust: exact; }
-    .dashboard-gauge[data-unavailable] { background: #e5efed; }
-    .dashboard-gauge strong { display: grid; place-items: center; width: 75%; aspect-ratio: 1; border-radius: 50%; background: #fff;
+    .dashboard-gauge { display: grid; place-items: center; width: min(96px,100%); aspect-ratio: 1; margin: auto; }
+    .dashboard-gauge > * { grid-area: 1 / 1; }
+    .dashboard-gauge svg { width: 100%; height: auto; transform: rotate(-90deg); }
+    .dashboard-gauge strong { display: grid; place-items: center;
       color: #173b40; direction: ltr; font-size: clamp(1em, 2.5vw, 1.42em); font-variant-numeric: tabular-nums; }
     .dashboard-indicator figcaption { font-weight: 670; color: #204447; }
     .dashboard-indicator small { color: #496662; }
     .dashboard-context time, .dashboard-card, .dashboard-gauge strong { print-color-adjust: exact; }
+    .dashboard-enrollment { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(144px,100%),1fr)); gap:10px; margin-bottom:12px; }
+    .dashboard-enrollment figure { margin:0; padding:12px 15px; background:white; border:1px solid #d9e8e6; border-radius:14px; display:grid;
+      grid-template-columns:1fr auto; align-items:center; gap:5px; color:#204447; print-color-adjust:exact; break-inside:avoid; }
+    .dashboard-enrollment figcaption { grid-column:1/-1; font-weight:600; }
+    .dashboard-enrollment strong { font-size:1.65em; line-height:1.2; color:var(--tone); }
+    .dashboard-enrollment figure:first-child { background:linear-gradient(115deg,#087e73,#113e46); color:white; border:none; }
+    .dashboard-enrollment small { opacity:.87; }
+    .dashboard-track { grid-column:1/-1; height:5px; background:#e9f1f3; border-radius:8px; }
+    .dashboard-track i { display:block; height:100%; background:var(--tone); border-radius:inherit; transform-origin:right; }
+    .dashboard-indicator { border-radius:12px; padding:6px; background:linear-gradient(0deg,#f5f9fa,transparent); }
   `;
   const dashboardPrintStyles = dashboardStyles + `
-    .dashboard-summary { break-inside: avoid; margin-block: 10pt; }
-    .dashboard-card { break-inside: avoid; box-shadow: none; padding: 8pt; }
-    .dashboard-gauge { width: 55pt; }
+    @page { size:A4 landscape; margin:9mm 10mm; }
+    body { font-size:10.5pt; color:#173b40; }
+    body > h1 { text-align:center; font-size:17pt; border-bottom:2pt solid #117767; padding-bottom:4pt; }
+    body > p:not([hidden]) { text-align:center; font-size:9pt; color:#526567; margin:0; }
+    .dashboard-summary { margin:4pt 0 0; print-color-adjust:exact; }
+    .dashboard-context { margin-bottom:6pt; }
+    .dashboard-context time { margin-inline-start:auto; }
+    .dashboard-enrollment { grid-template-columns:repeat(auto-fit,minmax(90pt,1fr)); gap:6pt; margin-bottom:9pt; }
+    .dashboard-enrollment figure { padding:6pt 9pt; gap:2pt; }
+    .dashboard-enrollment figure:first-child { background:#10685f; }
+    .dashboard-enrollment strong { font-size:16pt; }
+    .dashboard-card { break-inside:avoid; gap:4pt; padding:8pt; box-shadow:none; }
+    .dashboard-card h2 { font-size:12pt; }
+    .dashboard-card-note, .dashboard-indicator small { font-size:9.5pt; }
+    .dashboard-indicator { padding:5pt; gap:2pt; background:#f3f8f8; }
+    .dashboard-gauge { width:65pt; }
+    .dashboard-gauge strong { font-size:14pt; }
+    .dashboard-enrollment:has(figure:nth-child(9)) + .dashboard-grid .dashboard-gauge { width:46pt; }
+    .dashboard-enrollment:has(figure:nth-child(9)) + .dashboard-grid .dashboard-indicator { padding:2pt; }
   `;
   const engagementTableStyles = `
     .engagement-class h2 { margin: 0; }
@@ -203,6 +229,14 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     #school-service-school-daily [data-status]:empty { display: none; }
     #school-service-school-daily [data-status] { margin: 0; padding: 7px 10px; border-inline-start: 3px solid #6b9f93; background: #e8f3ef; color: #305951; border-radius: 5px; }
     #school-service-school-daily .dashboard-card { box-shadow: 0 4px 15px #143b3610; }
+    @media screen and (prefers-reduced-motion: no-preference) {
+      .dashboard-arc { animation: daily-ring .85s ease-out both; }
+      .dashboard-track i { animation: daily-grow .7s ease-out both; }
+      .dashboard-card, .dashboard-enrollment figure { animation: daily-appear .32s ease-out; }
+    }
+    @keyframes daily-ring { from { stroke-dasharray: 0 100; } }
+    @keyframes daily-grow { from { transform:scaleX(0); } }
+    @keyframes daily-appear { from { opacity:0; transform:translateY(5px); } }
     @media (max-width: 485px) {
       .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
       #school-service-school-daily .body { padding-inline: 12px; }
@@ -595,18 +629,43 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     return { count: matched.size, total: partial && !matched.size ? null : records.length, partial };
   }
 
+  function dashboardEnrollment(roster, schoolName) {
+    const levels = ['أول','ثاني','ثالث','رابع','خامس','سادس'];
+    const stages = { primary: 'ابتدائي', middle: 'متوسط', secondary: 'ثانوي' };
+    const groups = new Map();
+    const records = roster?.records ?? [];
+    for (const { classroom } of records) {
+      const text = clean(classroom || '').replace(/[-–—/]/g, ' ').replace(/\s+/g, ' ').trim();
+      const match = text.match(/^(?:الصف |السنه |السنة )?(?:ال)?(اول|ثاني|ثالث|رابع|خامس|سادس)(?:ي|ة|ه)?(?=\s|$)/);
+      let key = engagementGrade(text);
+      if (!key && match) {
+        const hint = clean(schoolName || '');
+        const possible = [/ابتدا[ئي]/, /متوسط/, /ثانو/].filter(pattern => pattern.test(hint));
+        key = possible.length === 1 ? engagementGrade(text + ' ' + hint) : '';
+        if (!key) key = 'grade:' + match[1];
+      }
+      const [stage, level] = key.split(':');
+      const index = levels.findIndex(label => clean(label) === level);
+      const label = index < 0 ? 'صف غير محدد' : [levels[index], stages[stage]].filter(Boolean).join(' ');
+      const order = index < 0 ? 99 : [...Object.keys(stages), 'grade'].indexOf(stage) * 6 + index;
+      if (!groups.has(label)) groups.set(label, { label, order, count: 0 });
+      groups.get(label).count++;
+    }
+    return { total: roster && (!roster.incomplete || records.length) ? records.length : null,
+      partial: Boolean(roster?.incomplete), groups: [...groups.values()].sort((a,b) => a.order - b.order) };
+  }
+
   async function dailyDashboard(date, signal, progress) {
     const teachingDay = school.weekday(date) < school.weekdays.length;
     const studentsForDate = readStudentLog(signal).catch(() => null);
     const studentRosterRequest = studentsForDate.then(async log => {
-      if (!log) return null;
       const currentSchool = school.selectedSchoolId();
-      const scope = log.scope || currentSchool || undefined;
+      const scope = log?.scope || currentSchool || undefined;
       const budget = AbortSignal.timeout(35000);
       const rosterSignal = AbortSignal.any([signal, budget]);
       const first = await listStudents(AbortSignal.any([rosterSignal, AbortSignal.timeout(22000)]), scope).catch(() => null);
       if (!scope || (first && !first.incomplete) || rosterSignal.aborted
-          || (log.scope && log.scope.toLowerCase() !== currentSchool.toLowerCase())) return first;
+          || (log?.scope && log?.scope.toLowerCase() !== (currentSchool || '').toLowerCase())) return first;
       const retry = await listStudents(rosterSignal).catch(() => null);
       return retry && (!retry.incomplete || retry.records.length > (first?.records.length ?? 0)) ? retry : first;
     }).catch(() => null);
@@ -618,7 +677,10 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     ]);
     signal.throwIfAborted();
     const now = schoolTime();
-    const lessons = schedules.rows.filter(row => !row.error).flatMap(row => row.periods.filter(regularLesson));
+    const lessons = schedules.rows.filter(row => !row.error).flatMap(row => row.periods.filter(regularLesson))
+      .map(lesson => /^(?:حصه )?(?:ال)?نشاط(?: (?:ال)?(?:طلابي|مدرسي))?$/.test(
+        clean(lesson.subject || lesson.calendarSubject || '').replace(/[()]/g, '').replace(/ة/g, 'ه').trim())
+        ? { ...lesson, state: 'prepared' } : lesson);
     const ended = schedules.rows.filter(row => !row.error).flatMap(row => endedLessons(row, date, now).map(item => item.lesson));
     const preparedLessons = lessons.filter(lesson => ['sync', 'async', 'prepared'].includes(lesson.state));
     const sync = preparedLessons.filter(lesson => (lesson.calendarMode ?? lesson.state) === 'sync').length;
@@ -627,11 +689,13 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     const recorded = ended.filter(lesson => lesson.attendance === true).length;
     const unrecorded = ended.filter(lesson => lesson.attendance === false).length;
     const teacherLogin = loginRate(teachers, schedules.rows, !schedules.rosterIncomplete, date);
+    const dashboardSchool = schedules.schoolName || school.currentSchoolName?.(school.selectedSchoolId() || undefined)
+      || schedules.rows.find(row => row.schoolName)?.schoolName || '';
     const studentLogin = loginRate(students, studentRoster?.records ?? [], studentRoster && !studentRoster.incomplete, date);
     return {
-      date, schoolName: schedules.schoolName,
+      date, schoolName: dashboardSchool, day: new Intl.DateTimeFormat('ar-SA', { weekday: 'long', timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z')),
       preparation: [[preparedLessons.length, unprepared], [sync, async]], recording: [recorded, unrecorded],
-      teacherLogin, studentLogin,
+      teacherLogin, studentLogin, enrollment: dashboardEnrollment(studentRoster, dashboardSchool),
       note: [!teachingDay ? 'اليوم خارج أيام الدراسة الأسبوعية.' : '',
         schedules.incomplete ? 'تغطية الجداول غير مكتملة.' : '',
         !teachers || !students ? 'تعذّر قراءة أحد سجلات الدخول.' : '',
@@ -648,10 +712,10 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       return node;
     }
     const context = element('div', 'dashboard-context');
-    if (data.schoolName) context.append(element('strong', '', data.schoolName));
-    const time = element('time', '', data.date);
+    context.append(element('strong', '', data.schoolName));
+    const time = element('time', '', data.day + ' · ');
     time.dateTime = data.date;
-    time.dir = 'ltr';
+    time.append(element('bdi', '', data.date));
     context.append(time);
     const grid = element('div', 'dashboard-grid');
     function card(title, accent, caption, measures) {
@@ -663,9 +727,23 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
           : count === null ? unknown : ratio(count, denominator);
         const figure = element('figure', 'dashboard-indicator');
         const gauge = element('div', 'dashboard-gauge');
-        gauge.style.setProperty('--meter-color', color);
-        gauge.style.setProperty('--progress', percent === unknown ? '0%' : percent);
-        if (percent === unknown) gauge.setAttribute('data-unavailable', '');
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 100 100');
+        svg.setAttribute('aria-hidden', 'true');
+        const track = document.createElementNS(svg.namespaceURI, 'circle');
+        for (const [name, value] of Object.entries({ cx: 50, cy: 50, r: 43, fill: 'none', stroke: '#e7efef', 'stroke-width': 9, pathLength: 100 })) {
+          track.setAttribute(name, value);
+        }
+        svg.append(track);
+        if (parseFloat(percent) > 0) {
+          const arc = track.cloneNode();
+          arc.setAttribute('stroke', color);
+          arc.setAttribute('stroke-linecap', 'round');
+          arc.setAttribute('stroke-dasharray', parseFloat(percent) + ' 100');
+          arc.setAttribute('class', 'dashboard-arc');
+          svg.append(arc);
+        }
+        gauge.append(svg);
         const reading = percent === unknown && count !== null ? count : partial && percent !== unknown ? '≥' + percent : percent;
         gauge.append(element('strong', '', reading));
         figure.append(gauge, element('figcaption', '', label));
@@ -682,7 +760,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
         [label, denominator ? values[i] : null, denominator, colors[i]]));
     }
     const [prep, modes] = data.preparation;
-    paired('التحضير', 'من الحصص التي تأكّدت حالة تحضيرها.', ['محضّرة', 'غير محضّرة'], prep, ['#11a690', '#e67142']);
+    paired('التحضير', 'تُحتسب حصص النشاط ضمن الحصص المحضّرة.', ['محضّرة', 'غير محضّرة'], prep, ['#11a690', '#e67142']);
     paired('نوع التحضير', 'من الحصص التي تأكّد أنها متزامنة أو غير متزامنة.',
       ['متزامنة', 'غير متزامنة'], modes, ['#3979e3', '#8a53d0']);
     paired('رصد حضور الحصص', 'من الحصص المنتهية التي تأكّدت حالة رصدها.',
@@ -691,7 +769,24 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       ['المعلّمون', data.teacherLogin.count, data.teacherLogin.total, '#427bdf', data.teacherLogin.partial],
       ['الطلاب', data.studentLogin.count, data.studentLogin.total, '#8759cf', data.studentLogin.partial],
     ]);
-    target.replaceChildren(context, grid);
+    const enrollment = element('div', 'dashboard-enrollment');
+    const { total, groups, partial } = data.enrollment;
+    const tones = ['#087e73', '#3667bf', '#8154bf', '#ae601c'];
+    function tile(label, count, detail, tone) {
+      const figure = element('figure');
+      figure.style.setProperty('--tone', tone);
+      figure.append(element('figcaption', '', label), element('strong', '', count), element('small', '', detail));
+      const track = element('div', 'dashboard-track');
+      const bar = element('i');
+      bar.style.width = total ? (100 * count / total) + '%' : '0%';
+      track.append(bar);
+      figure.append(track);
+      enrollment.append(figure);
+    }
+    tile(partial ? 'طلاب القائمة الجزئية' : 'إجمالي الطلاب', total ?? unknown,
+      total === null ? 'غير متاح' : partial ? 'قائمة جزئية' : 'طالب', '#fff');
+    groups.forEach(({ label, count }, i) => tile(label, count, ratio(count, total), tones[i % tones.length]));
+    target.replaceChildren(context, enrollment, grid);
     target.hidden = false;
   }
 
@@ -730,6 +825,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
           ${config.dateLabel ? `<label>${config.dateLabel} <input type="date" data-date required></label>` : ''}
           <button type="button" data-load class="primary">${isSheet ? 'جلب الفصول' : isDashboard ? 'تحديث اللوحة' : 'جلب التقرير'}</button>
           <button type="button" data-stop hidden>إيقاف</button><button type="button" data-print disabled>طباعة أو حفظ PDF</button>
+          ${isDashboard ? '<label>اسم المدرسة <input data-dashboard-school maxlength="150" placeholder="اكتب اسم المدرسة عند الحاجة"></label>' : ''}
           ${isEngagement ? '<button type="button" data-engagement-excel disabled>تنزيل Excel</button>' : ''}
         </div>
         ${isEngagement ? `<div class="toolbar" data-engagement-options hidden>
@@ -784,6 +880,13 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     let roster;
     let sheetScope;
     let engagementScope;
+    let dashboardScope;
+    if (isDashboard) get('dashboard-school').addEventListener('input', event => {
+      if (!data) return;
+      data.schoolName = event.target.value.trim();
+      const name = metrics.querySelector('.dashboard-context strong');
+      if (name) name.textContent = data.schoolName;
+    });
     let reportDate = school.localDate();
     const sheetLayouts = new Map([[trackingTemplate, 'squares']]);
     const sheetOrientations = new Map([[periodExamTemplate, 'portrait']]);
@@ -1066,6 +1169,11 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
         } else if (isDashboard) {
           data = await dailyDashboard(reportDate, signal, progress);
           signal.throwIfAborted();
+          const field = get('dashboard-school');
+          const scope = school.selectedSchoolId() || data.schoolName;
+          if (!scope || dashboardScope !== scope || !field.value.trim()) field.value = data.schoolName;
+          dashboardScope = scope;
+          data.schoolName = field.value.trim();
           drawDashboard(metrics, data);
           print.disabled = false;
         } else if (isEngagement) {
@@ -1227,11 +1335,15 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       const title = data.periodExam && get('exam-title').value.trim() || data.title || config.title;
       const metadata = [['التاريخ', reportDate], ['حالة القراءة', data.note]];
       if (isDashboard) {
-        metadata.push(['المدرسة', data.schoolName]);
+        metadata.push(['المدرسة', data.schoolName], ['اليوم', data.day]);
         const rows = [...metrics.querySelectorAll('.dashboard-card')].flatMap(card =>
           [...card.querySelectorAll('figure')].map(figure => [card.querySelector('h2').textContent,
             figure.querySelector('figcaption').textContent, figure.querySelector('strong').textContent,
             figure.querySelector('small').textContent]));
+        for (const figure of metrics.querySelectorAll('.dashboard-enrollment figure')) {
+          rows.push(['الطلاب', figure.querySelector('figcaption').textContent, figure.querySelector('strong').textContent,
+            figure.querySelector('small').textContent]);
+        }
         const sheet = { label: 'المؤشرات', headings: ['القسم', 'المؤشر', 'النتيجة', 'التفاصيل'], rows, nameColumn: 'B' };
         globalThis.TaqareeriReportWorkbook.downloadTables(title, null, metadata, [sheet]);
         return;
