@@ -148,8 +148,8 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       && !/^(?:delete|remove|deactivate|disable|transfer|reset|delete.+|remove.+|disable.+|transfer.+)$/i.test(part));
   }
 
-  async function read(url, signal, verifiedListPath = '', samePath = false, verifyStudent = false) {
-    const response = await fetch(url, { credentials: 'same-origin', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
+  async function read(url, signal, verifiedListPath = '', samePath = false, verifyStudent = false, temporary = false) {
+    const response = await fetch(url, { credentials: 'same-origin', cache: temporary ? 'no-store' : 'default', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
     const actual = URL.parse(response.url);
     const identityParam = target => [...target.searchParams].find(([key]) => /^(?:userid|studentid)$/i.test(key))?.[1];
     if (!response.ok || actual?.origin !== location.origin
@@ -541,7 +541,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       }
       if (!snapshots.length) {
         let doc;
-        try { doc = href === base.href ? document : await read(url, signal, list.pathname, Boolean(loginRoster?.url)); } catch {
+        try { doc = href === base.href ? document : await read(url, signal, list.pathname, Boolean(loginRoster?.url), false, loginRoster?.temporary); } catch {
           if (!forPlans) signal.throwIfAborted();
           incomplete = true;
           continue;
@@ -891,8 +891,8 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     return results;
   }
 
-  async function listLoginStudents(signal, scope, { includeReportIds = false } = {}) {
-    if (!scope) return discoverRecords('students', signal, false, { includeReportIds });
+  async function listLoginStudents(signal, scope, { includeReportIds = false, temporary = false } = {}) {
+    if (!scope) return discoverRecords('students', signal, false, { includeReportIds, temporary });
     const base = new URL(location.href);
     const list = new URL('/SchoolManagment/Students/ManageStudents/' + scope, base);
     const firstPage = new URL(list);
@@ -908,7 +908,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     let best = { records: [], incomplete: true };
     for (const url of candidates.values()) {
       signal.throwIfAborted();
-      const result = await discoverRecords('students', signal, false, { url, includeReportIds });
+      const result = await discoverRecords('students', signal, false, { url, includeReportIds, temporary });
       if (!result.incomplete) return result;
       if (result.records.length > best.records.length) best = result;
       if (best.records.length) break;

@@ -167,6 +167,7 @@
           ${serviceCard('school-daily', '▥', 'لوحة المدرسة اليومية', 'التحضير والحضور والدخول في شاشة واحدة')}
           ${serviceCard('attendance', '✓', 'متابعة رصد حضور الحصص', 'حالة الرصد في الحصص المنتهية')}
           ${serviceCard('data-check', '⌕', 'التحقق من نقص البيانات', 'بيانات الطلاب والمعلمين وجداول الفصول')}
+          ${serviceCard('forms', '▤', 'النماذج', 'النماذج الإدارية ونماذج الاختبارات')}
         </div></section>
         <section class="service-group"><h2>التدريس والجداول</h2><div class="service-grid">
           ${serviceCard('daily', '◷', 'التحضير اليومي', 'حالة كل حصة في اليوم المختار')}
@@ -781,6 +782,64 @@
     openSchoolTimetable();
   }, scheduleMenu, openScheduleMenu));
   get('service-data-check').addEventListener('click', () => showService(openDataCheck));
+  get('service-forms').addEventListener('click', () => showService(() => {
+    const panel = document.createElement('dialog');
+    panel.innerHTML = '<header><h1>النماذج</h1><button type="button">إغلاق</button></header>';
+    const frame = document.createElement('iframe');
+    frame.title = 'النماذج المدرسية';
+    frame.style.cssText = 'display:block;width:100%;height:76vh;border:0';
+    frame.src = chrome.runtime.getURL('forms/index.html');
+    const scope = school.selectedSchoolId();
+    function schoolField(selector, label) {
+      const values = new Set();
+      for (const node of document.querySelectorAll(selector + ', dt, label, th, .control-label')) {
+        const owner = node.closest('[data-school-id],[data-schoolid]');
+        if (owner && (owner.dataset.schoolId || owner.dataset.schoolid) !== scope) continue;
+        const text = node.textContent.trim();
+        const match = text.match(label);
+        if (!match && !node.matches(selector)) continue;
+        const value = String(node.value || node.dataset.principalName || node.dataset.schoolManagerName || node.dataset.educationDepartmentName || node.dataset.educationDepartment ||
+          (match ? match[1] || node.control?.value || node.nextElementSibling?.textContent : text) || '').trim();
+        if (value && value.length < 150 && !/^[.ـ…\s-]+$/.test(value)) values.add(value);
+      }
+      return values.size === 1 ? [...values][0] : '';
+    }
+    function schoolProfile() {
+      return {
+        scope, name:school.currentSchoolName(scope || undefined),
+        principal:schoolField('[data-principal-name],#PrincipalName,#SchoolManagerName,#SchoolPrincipalName,[name="SchoolManagerName"],[data-school-manager-name],[name="PrincipalName"],.principal-name', /^(?:اسم\s+)?(?:مدير|قائد)ة?\s+المدرسة\s*(?:[:：]\s*(.*))?$/),
+        dept:schoolField('[data-education-department],#EducationDepartment,#EducationDepartmentName,[name="EducationDepartmentName"],[data-education-department-name],[name="EducationDepartment"],.education-department', /^(?:الإدارة التعليمية|إدارة التعليم|الإدارة العامة للتعليم)\s*(?:[:：]\s*(.*))?$/)
+      };
+    }
+    const channel = new MessageChannel();
+    const signal = new AbortController();
+    channel.port1.onmessage = async ({data}) => {
+      if (!['students','teachers'].includes(data)) return;
+      try {
+        if (!scope || school.selectedSchoolId() !== scope) throw Error();
+        const students = data === 'students';
+        const result = students ? await openDataCheck.listLoginStudents(signal.signal, scope, { temporary: true })
+          : await school.loadTeachers(signal.signal, { temporary: true });
+        if (school.selectedSchoolId() !== scope) throw Error();
+        const rows = (students ? result.records : result.teachers).map(r =>
+          [r.name, students && r.classroom].filter(Boolean).join('، '));
+        const profile = schoolProfile();
+        channel.port1.postMessage({...profile, type:data, rows, incomplete:!!result.incomplete, name:result.schoolName || profile.name});
+      } catch { channel.port1.postMessage({type:data, rows:[]}); }
+    };
+    frame.addEventListener('load', () => {
+      frame.contentWindow.postMessage(schoolProfile(), 
+        'chrome-extension://' + chrome.runtime.id, [channel.port2]);
+    }, {once:true});
+    panel.querySelector('button').onclick = () => {
+      panel.close();
+    };
+    panel.oncancel = e => { e.preventDefault(); panel.querySelector('header button:last-child').click(); };
+    panel.onclose = () => { signal.abort(); channel.port1.close(); panel.remove(); };
+    panel.append(frame);
+    shadow.append(panel);
+    panel.showModal();
+  }));
   let adminTools, teacherInsights, classroomVisits, scheduleTools;
   const getAdminTools = () => adminTools ??= globalThis.TaqareeriAdminTools(shadow, school);
   for (const key of ['cumulative', 'performance']) {

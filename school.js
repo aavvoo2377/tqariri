@@ -199,8 +199,8 @@ globalThis.TaqareeriSchool = (() => {
     return { teachers, pages, incomplete: unresolvedPages || missingNames > 0 };
   }
 
-  async function fetchRosterPage(url, signal) {
-    const response = await fetch(url.href, { signal, credentials: 'same-origin' });
+  async function fetchRosterPage(url, signal, temporary) {
+    const response = await fetch(url.href, { signal, credentials: 'same-origin', cache: temporary ? 'no-store' : 'default' });
     const actual = sameOriginUrl(response.url, url, rosterRoute);
     if (!response.ok || !actual || (schoolId(url) && schoolId(actual) !== schoolId(url))) {
       throw new Error(schoolAccessMessage);
@@ -209,14 +209,14 @@ globalThis.TaqareeriSchool = (() => {
     return { ...parseRoster(doc, actual), schoolName: schoolName(doc, schoolId(actual)) };
   }
 
-  async function loadTeachers(signal, { refresh = false } = {}) {
+  async function loadTeachers(signal, { refresh = false, temporary = false } = {}) {
     signal.throwIfAborted();
     const start = rosterStart();
     const key = schoolId(start) ? start.href : '';
-    if (key && !refresh && rosterCache?.key === key && performance.now() < rosterCache.expires) {
+    if (!temporary && key && !refresh && rosterCache?.key === key && performance.now() < rosterCache.expires) {
       return { ...rosterCache.roster, cached: true };
     }
-    if (refresh || rosterCache?.key !== key) rosterCache = null;
+    if (!temporary && (refresh || rosterCache?.key !== key)) rosterCache = null;
 
     const remaining = new Map([[start.href, start]]);
     const visited = new Set();
@@ -229,7 +229,7 @@ globalThis.TaqareeriSchool = (() => {
         remaining.delete(page.href);
         visited.add(page.href);
       }
-      const pages = await Promise.allSettled(batch.map(page => fetchRosterPage(page, signal)));
+      const pages = await Promise.allSettled(batch.map(page => fetchRosterPage(page, signal, temporary)));
       signal.throwIfAborted();
       for (const page of pages) {
         if (page.status === 'rejected') {
@@ -248,7 +248,7 @@ globalThis.TaqareeriSchool = (() => {
       throw new Error('تعذّرت قراءة أسماء المعلمين وروابط جداولهم. افتح «إدارة المعلمين» في مدرستي ثم أعد المحاولة.');
     }
     const roster = { teachers: [...teachers.values()], incomplete: incomplete || remaining.size > 0, schoolName: name };
-    if (key && !roster.incomplete) rosterCache = { key, roster, expires: performance.now() + rosterCacheMs };
+    if (!temporary && key && !roster.incomplete) rosterCache = { key, roster, expires: performance.now() + rosterCacheMs };
     return roster;
   }
 

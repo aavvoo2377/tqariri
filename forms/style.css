@@ -1,0 +1,34 @@
+*{box-sizing:border-box}body{margin:0;background:#f3f7f7;color:#173c40;font:15px/1.65 Tahoma,Arial,sans-serif}aside{position:fixed;inset:0 0 0 auto;width:235px;background:#113c40;color:white;padding:28px 16px;display:flex;flex-direction:column;gap:14px}aside h2{margin:0 10px 28px;font-size:26px}aside span{color:#5ed8c4}aside small{color:#a9ccc8;margin-inline:10px}nav{display:grid;gap:7px}button,input,select,textarea{font:inherit;border:1px solid #ccdcda;color:inherit;border-radius:9px;padding:8px 14px;background:white;cursor:pointer}button:hover{border-color:#14927f;background:#e3f4f0;color:#135750}button.primary,nav button.active{background:#08786d;color:white;border-color:#08786d}nav button{background:none;border-color:transparent;text-align:right;padding:12px}b{float:left;font-size:13px;color:#bfebe4}footer{margin-top:auto;padding:18px 8px;border-top:1px solid #407073}main{margin-right:235px;padding:28px 4%;max-width:1550px}header,#bar,.line,#tabs,.item{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.item{justify-content:space-between;margin-bottom:18px}h1{margin:0;font-size:26px}small{color:#527575}header small{color:#08786d}.panel{background:white;border:1px solid #dbe7e5;border-radius:16px;padding:21px}#tabs button{border:none;background:#f1f6f6;font-size:14px;padding:6px 16px}#tabs .active{background:#daf2eb;color:#006659;font-weight:bold}.line{margin-top:14px;align-items:end;gap:16px}label{display:grid;gap:5px;flex:1;min-width:144px;font-size:14px;font-weight:bold}input,select,textarea{font-weight:400;cursor:auto;min-width:0;width:100%;height:42px}textarea{height:auto}select{cursor:pointer}.big{flex:2}#bar{margin:20px auto 12px}#bar button{margin-right:auto;font-size:13px}#stage{overflow:auto;background:#e5eeef;padding:24px;border-radius:14px}article{margin:auto;background:white;width:210mm;max-width:100%;min-height:297mm;box-shadow:0 4px 18px #203a4614;padding:13mm;color:#162e37;outline:none;font:16px/1.65 Arial;overflow-wrap:anywhere;white-space:pre-wrap}article h2{text-align:center;font-size:20px}article p{margin:7px 0}article .mast{border-bottom:3px solid #107668;padding-bottom:10px;color:#175955;font-weight:bold}article .meta{padding:8px;background:#eff8f6;text-align:center;margin-bottom:16px}table{border-collapse:collapse;width:100%;margin:12px auto;table-layout:fixed;direction:rtl;font-size:14px}td,th{border:1px solid #92aeab;text-align:center;min-height:26px;height:29px;padding:3px;white-space:pre-line}th{background:#deeeea}tr{break-inside:avoid}article td:hover,article p:hover{background:#fffae6}#notice{position:fixed;bottom:24px;left:24px;background:#123e41;color:white;padding:14px 24px;border-radius:12px}hr{border:none;border-top:1px solid #dde9e6;margin:24px 0}[hidden]{display:none!important}@media(max-width:900px){aside{position:static;width:auto;padding:10px}aside h2,aside small,footer{display:none}nav{display:flex;flex-wrap:wrap}nav b{display:none}main{margin:0;padding:14px}#stage{padding:5px}article{padding:6mm;min-width:620px}}@page{size:A4;margin:13mm}@media print{aside,header,.panel,#bar,#notice{display:none!important}body,main,#stage,article{display:block;margin:0;padding:0;min-height:0;max-width:none;width:auto;background:white;box-shadow:none;overflow:visible;print-color-adjust:exact}article p:hover,article td:hover{background:white}article h2,.meta{break-after:avoid}thead{display:table-header-group}}
+@media screen{aside{width:195px;padding:20px 12px}main{margin-right:195px;padding:18px 2%}nav button{padding:10px 6px;font-size:14px}#stage{padding:14px}header h1{font-size:22px}#tabs button{padding:6px 12px}#stage article{min-width:640px}}@media screen and (max-width:900px){aside{width:auto}main{margin:0}}@media print{#again,#status{display:none!important}}
+.logo-choice{display:inline-flex;align-items:center;gap:7px;flex:none;cursor:pointer;color:#12685e}.logo-choice input{width:17px;height:17px;accent-color:#08786d;cursor:pointer}.ministry-logo{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);width:28mm;height:21.28mm;object-fit:contain}.mast:has(.ministry-logo){padding-left:60%;min-height:26mm}.mast{position:relative;display:flow-root;break-inside:avoid;break-after:avoid}
+.orientation{display:flex;align-items:center;gap:8px;flex:none}.orientation select{width:auto}
+#paper table[dir=ltr]{direction:ltr}
+#paper :is(td,th){direction:rtl;white-space:pre-line;overflow-wrap:break-word}
+#paper .dense{font-size:12.5px;line-height:1.42}
+#paper .dense :is(td,th){padding:3px 2px}
+@media screen{
+ #stage article[data-orientation]{max-width:none;width:210mm;min-height:297mm;padding:13mm}
+ #stage article[data-orientation=landscape]{width:297mm;min-height:210mm}
+}
+@page formsWide{size:A4 landscape;margin:13mm}
+@media print{body:has(#paper[data-orientation=landscape]){page:formsWide}}
+@media screen{#stage article[data-orientation]{zoom:var(--preview-scale,1)}}
+#stage #paper.measuring{
+ width:183mm;min-width:0;max-width:none;min-height:0;padding:0;zoom:var(--sheet-scale,1);
+}
+#stage #paper.measuring[data-orientation=landscape]{width:270mm}
+#paper.compact{font-size:14px;line-height:1.38}
+#paper.compact .mast{padding-bottom:5px}
+#paper.compact h2{margin:6px 0;font-size:18px}
+#paper.compact .meta{padding:4px;margin-bottom:5px}
+#paper.compact p{margin:4px 0}
+#paper.compact table{margin:6px auto;line-height:1.25}
+#paper.compact :is(td,th){height:25px;min-height:0;padding:2px}
+@media print{
+ #stage #paper{zoom:var(--sheet-scale,1);display:flow-root}
+}
+#examSets{margin-bottom:14px}
+#paper .mast,#paper .mast:has(.ministry-logo){padding-left:0;display:grid;grid-template-columns:1fr 30mm 1fr;align-items:center}
+.mast .identity{grid-column:1;grid-row:1}
+.mast .form-date{grid-column:3;grid-row:1;text-align:left;font-weight:normal;font-size:14px;white-space:pre-line;line-height:1.9}
+#paper .mast .ministry-logo{position:static;transform:none;grid-column:2;grid-row:1;justify-self:center}

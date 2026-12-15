@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "تقاريري | متابعة التحضير",
-  "version": "0.5.97",
+  "version": "0.5.98",
   "description": "تقارير المدرسة في مدرستي وأدوات مراجعة توزيع الطلاب في نظام نور.",
   "icons": {
     "16": "icons/taqareeri-16.png",
@@ -21,7 +21,7 @@
   "background": { "service_worker": "background.js" },
   "web_accessible_resources": [
     {
-      "resources": ["icons/taqareeri-48.png", "icons/taqareeri-128.png", "icons/ministry-of-education.png"],
+      "resources": ["icons/taqareeri-48.png", "icons/taqareeri-128.png", "icons/ministry-of-education.png", "forms/index.html"],
       "matches": ["https://schools.madrasati.sa/*"]
     },
     {
