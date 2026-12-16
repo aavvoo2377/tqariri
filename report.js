@@ -24,6 +24,7 @@
       .brand-title { display: flex; align-items: center; gap: 10px; }
       .author-credit { margin: 2px 0 0; color: #d3e7e3; font-size: 12px; }
       dialog { border: 0; padding: 0; width: min(1360px, calc(100vw - 28px)); max-width: none; max-height: 89vh; border-radius: 16px; color: #172c31; background: #f7faf9; box-shadow: 0 16px 70px #10282166; }
+      dialog.school-forms-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr); height:94dvh; max-height:94dvh; }
       dialog::backdrop { background: #10282191; }
       header { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 15px 22px; background: #143c40; color: #fff; }
       h1 { font-size: 20px; margin: 0; }
@@ -787,7 +788,8 @@
     panel.innerHTML = '<header><h1>النماذج</h1><button type="button">إغلاق</button></header>';
     const frame = document.createElement('iframe');
     frame.title = 'النماذج المدرسية';
-    frame.style.cssText = 'display:block;width:100%;height:76vh;border:0';
+    panel.className = 'school-forms-dialog';
+    frame.style.cssText = 'display:block;width:100%;height:100%;min-height:0;border:0';
     frame.src = chrome.runtime.getURL('forms/index.html');
     const scope = school.selectedSchoolId();
     function schoolField(selector, label) {
