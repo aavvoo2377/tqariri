@@ -40,12 +40,12 @@ function fitPrintedForm(){
  const sheet=document.getElementById('paper');
  if(!sheet.offsetWidth||!document.getElementById('fit-page').checked)return;
  const wide=sheet.dataset.orientation==='landscape';
- const height=((wide?210:297)-26)*96/25.4-9;
+ const height=((wide?210:297)-33)*96/25.4;
  sheet.classList.add('measuring');
  sheet.classList.remove('compact');
  const fits=scale=>{
    sheet.style.setProperty('--sheet-scale',scale);
-   return sheet.scrollHeight*scale<=height && sheet.scrollWidth<=sheet.clientWidth+1;
+   return sheet.scrollHeight*scale<=height && sheet.scrollWidth*scale<=sheet.clientWidth+1;
  };
  if(!fits(1)){
    sheet.classList.add('compact');
