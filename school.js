@@ -792,7 +792,7 @@ globalThis.TaqareeriSchool = (() => {
     if (!table?.length) return;
     const links = snapshot.links;
     const ids = snapshot.componentIds;
-    const label = value => typeof value === 'string' && value.length <= 160 && /\p{L}/u.test(value) ? value.trim() : '';
+    const label = (value, maxLength = 160) => typeof value === 'string' && value.length <= maxLength && /\p{L}/u.test(value) ? value.trim() : '';
     const schools = new Map(table.map(row => label(row?.school)).filter(Boolean).map(name => [normalize(name), name]));
     if (schools.size === 1) snapshot.schoolName = schools.values().next().value;
     for (const [index, lesson] of snapshot.periods.entries()) {
@@ -811,7 +811,8 @@ globalThis.TaqareeriSchool = (() => {
           && reportedSlot >= 1 && reportedSlot <= ordinals.length) lesson.nativeSlot = reportedSlot - 1;
       if (!lesson.classroom) lesson.classroom = classroomValue(label(row.classroom));
       if (/^[1-9]\d{0,18}$/.test(String(row.classroomId ?? ''))) lesson.classroomId = String(row.classroomId);
-      const subject = label(row.subject);
+      const subject = [row.subject, row.subjectTitle].map(value => label(value, 1000))
+        .find(name => name && subjectTextKey(name) !== subjectTextKey(lesson.title)) || '';
       if (lesson.subject !== 'نشاط') {
         if (row.subjectId && /^[\w+\/=.~-]{1,160}$/.test(row.subjectId)) lesson.subjectId = row.subjectId;
         if (subject) {
@@ -855,7 +856,7 @@ globalThis.TaqareeriSchool = (() => {
     const breaks = new Set();
     let periodCount = 0;
     const positiveId = value => /^[1-9]\d{0,18}$/.test(String(value ?? ''));
-    const displayName = value => typeof value === 'string' && /\p{L}/u.test(value) ? value.trim().slice(0, 160) : '';
+    const displayName = value => typeof value === 'string' && value.length <= 1000 && /\p{L}/u.test(value) ? value.trim() : '';
     for (const row of observation.table) {
       const slot = Number(row?.slot);
       if (!Number.isInteger(slot) || slot < 1 || slot > periods.length || typeof row.date !== 'string'
@@ -988,9 +989,9 @@ globalThis.TaqareeriSchool = (() => {
 
     function subjectValue(value) {
       const clean = (value ?? '').replace(/[\u200e\u200f\u061c\u2066-\u2069\uE000-\uF8FF\p{So}]/gu, '').trim();
-      const subject = classroomValue(clean.replace(/^\((.+)\)$|^\[(.+)\]$/, '$1$2'));
+      const subject = clean.replace(/^\((.+)\)$|^\[(.+)\]$/, '$1$2').trim();
       const label = normalize(subject);
-      if (!label || /^\d+$|^[\da-f-]{36}$/i.test(label) || subjectLabel.test(subject)
+      if (!label || subject.length > 1000 || !/\p{L}/u.test(subject) || !classroomValue(subject) || /^\d+$|^[\da-f-]{36}$/i.test(label) || subjectLabel.test(subject)
           || /^(?:الصف|الفصل|الشعبة|عنوان الدرس|نوع الحصة|نوع الدرس|الوقت)\s*[:：]|^(?:محضر|غير محضر|تم|لم|قم|مشاهدة|عرض|تعديل|غير متاح|عودة|متزامن|غير متزامن)(?:\s|$)/.test(label)
           || classroomFromLines([subject]) || periodNumber(subject)) return '';
       return subject;
@@ -1474,20 +1475,6 @@ globalThis.TaqareeriSchool = (() => {
 
   const subjectTextKey = value => normalize(value).replace(/[\p{P}\p{S}\s]+/gu, '').replace(/ة/g, 'ه');
 
-  function referenceSubject(classroom, title) {
-    const grade = normalize(classroom);
-    const lesson = subjectTextKey(title);
-    // These syllabus titles and grades were confirmed against the reference class plans.
-    if (/(?:^|\s)(?:الصف الاول المتوسط|اول م)(?:\s|$)/.test(grade)
-        && /^وقفهالاستعدادمسكهالمضربالشرقيه(?:الضربهالامام(?:يه(?:بوجهالمضرب)?)?)?$/.test(lesson)) {
-      return 'التربية البدنية والدفاع عن النفس';
-    }
-    if (/(?:^|\s)(?:الصف الثالث المتوسط|ثالث م)(?:\s|$)/.test(grade) && lesson === 'خزفياتيعربيه') {
-      return 'التربية الفنية';
-    }
-    return '';
-  }
-
   function applySubjectNames(rows, dates, classes = [], details, { inferFromWeek = false } = {}) {
     const textKey = subjectTextKey;
     const evidence = new Map();
@@ -1501,6 +1488,13 @@ globalThis.TaqareeriSchool = (() => {
       target.get(id).set(textKey(subject), subject);
     }
     const detailOf = (day, slot) => details?.get(day.links?.[slot]);
+    function courseFromLabel(label, room) {
+      if (!label || !room) return '';
+      const parts = new Set([label, ...label.split(/\s*(?:[-–—]|[>›»])\s*/)].map(textKey).filter(Boolean));
+      const matches = new Map([...room.options, ...[...room.slots.values()].map(cell => [cell.subjectId, cell.subject])]
+        .filter(([, name]) => name && parts.has(textKey(name))).map(([, name]) => [textKey(name), name]));
+      return matches.size === 1 ? matches.values().next().value : '';
+    }
     const shortName = name => (name ?? '').split(/\s*[-–—]\s*/).at(-1);
     const roomOf = name => {
       const key = textKey(name);
@@ -1524,6 +1518,9 @@ globalThis.TaqareeriSchool = (() => {
     for (const row of rows) for (const day of row.days) day.periods.forEach((lesson, slot) => {
       if (!lesson || lesson.subject === 'نشاط') return;
       const detail = detailOf(day, slot);
+      const matchingRoom = roomOf(lesson.classroom) || classroomsById.get(lesson.classroomId);
+      const official = courseFromLabel(lesson.subject || lesson.calendarSubject || detail?.subject, matchingRoom);
+      if (official && textKey(official) !== textKey(detail?.title || lesson.title)) lesson.subject = official;
       if (!lesson.subject && detail?.subject && textKey(detail.subject) !== textKey(detail.title || lesson.title)) {
         lesson.subject = detail.subject;
       }
@@ -1575,6 +1572,12 @@ globalThis.TaqareeriSchool = (() => {
           lesson.subject = candidates.values().next().value;
           return;
         }
+        const matchingRoom = roomOf(lesson.classroom) || classroomsById.get(lesson.classroomId);
+        const official = courseFromLabel(lesson.subject || lesson.calendarSubject || detailOf(day, slot)?.subject, matchingRoom);
+        if (official && textKey(official) !== textKey(lesson.title)) {
+          lesson.subject = official;
+          return;
+        }
         if (lesson.subject) return;
         const nativeKey = textKey(lesson.calendarSubject);
         if (nativeKey !== textKey(lesson.title) && officialNames.has(nativeKey)) {
@@ -1613,7 +1616,6 @@ globalThis.TaqareeriSchool = (() => {
     if (!details) return;
     const confirmedLessons = new Map();
     for (const row of rows) for (const day of row.days) day.periods.forEach((lesson, slot) => {
-      if (lesson && !lesson.subject) lesson.subject = referenceSubject(lesson.classroom, detailOf(day, slot)?.title || lesson.title);
       if (lesson?.subject && lesson.subject !== 'نشاط') add(detailOf(day, slot)?.lessonId, lesson.subject, confirmedLessons);
     });
     for (const row of rows) for (const day of row.days) day.periods.forEach((lesson, slot) => {
@@ -1643,6 +1645,6 @@ globalThis.TaqareeriSchool = (() => {
     }
   }
 
-  return { loadTeachers, schoolAccessMessage, selectedSchoolId, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames, referenceSubject,
+  return { loadTeachers, schoolAccessMessage, selectedSchoolId, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames,
     localDate, weekday, shiftDate, weekdays, ordinals, noSchedule, breakPeriod, currentSchoolName: (id, doc = document) => schoolName(doc, id) };
 })();

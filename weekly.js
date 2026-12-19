@@ -604,7 +604,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
     status.textContent = 'جاري قراءة قائمة المعلمين…';
     const roomList = plan ? comprehensive.listRooms(signal) : null;
     const courseList = listSubjectClasses ? (plan
-      ? roomList.then(({ records }) => listSubjectClasses(AbortSignal.any([signal, AbortSignal.timeout(45000)]), records))
+      ? roomList.then(({ records }) => listSubjectClasses(AbortSignal.any([signal, AbortSignal.timeout(75000)]), records, () => {}))
       : listSubjectClasses(AbortSignal.any([signal, AbortSignal.timeout(25000)]))).catch(() => []) : null;
     try {
       const assignmentSchool = !plan ? school.selectedSchoolId() : '';
@@ -653,7 +653,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
         });
       };
       const [courseClasses, comprehensiveDetails] = await Promise.all([
-        courseList, comprehensive && !plan ? readComponents() : null,
+        courseList, comprehensive ? readComponents() : null,
       ]);
       signal.throwIfAborted();
       school.applySubjectNames(rows, dates, courseClasses ?? []);
@@ -679,13 +679,13 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       const schoolName = calendarNames.size === 1 ? calendarNames.values().next().value : roster.schoolName;
 
       if (comprehensive) {
-        const { details, sources, subjectDetails } = comprehensiveDetails ?? await readComponents();
+        const { details, sources, subjectDetails, goalCatalog } = comprehensiveDetails ?? await readComponents();
         signal.throwIfAborted();
         if (plan) school.applySubjectNames(rows, dates, courseClasses ?? [], details);
         else school.applySubjectNames(displayRows, dates, courseClasses ?? [], subjectDetails ?? new Map(), { inferFromWeek: true });
         const classrooms = plan ? await roomList : null;
         signal.throwIfAborted();
-        const planData = { rows, details, dates, holidays, classrooms, courseClasses, school };
+        const planData = { rows, details, goalCatalog, dates, holidays, classrooms, courseClasses, school };
         const prepared = plan ? await comprehensive.verify(planData, roster.teachers, signal, (phase, done, total) => {
           const schedules = phase === 'جداول المعلمين';
           setStage(2, (schedules ? 85 : 92) + (total ? (schedules ? 7 : 4) * done / total : 0));
@@ -697,7 +697,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
         const summary = roster.incomplete ? 'تغطية قائمة المعلمين غير مكتملة.' : '';
         status.textContent = plan ? [rendered?.status, summary].filter(Boolean).join(' · ') : summary || 'اكتمل إعداد التقرير.';
         result = { date: sunday, summary };
-        counts.hidden = false;
+        counts.hidden = plan;
         tableWrap.hidden = false;
         get('weekly-pdf').disabled = plan && !rendered?.hasPlans;
         setStage(4, 100);

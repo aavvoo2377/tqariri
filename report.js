@@ -217,6 +217,11 @@
           <label class="pdf-option"><input id="pdf-unprepared" type="checkbox" disabled>غير المحضّر فقط في PDF</label>
           <button id="export" type="button" disabled>تنزيل Excel</button>
         </div>
+        <div class="toolbar" style="margin-top:10px" id="daily-print-options" hidden>
+          <label class="pdf-option">اتجاه الطباعة <select id="daily-direction" style="font:inherit;padding:6px;border:1px solid #bed2ce;border-radius:8px;background:white;color:inherit"><option value="landscape">أفقي</option><option value="portrait">عمودي</option></select></label>
+          <label class="pdf-option"><input type="checkbox" id="daily-logo">إظهار شعار وزارة التعليم</label>
+          <label class="pdf-option"><input type="checkbox" id="daily-name-enabled" checked>اسم المدرسة <input id="daily-school" type="text" maxlength="160" placeholder="اكتب اسم المدرسة"></label>
+        </div>
         <div class="days" aria-label="أيام الأسبوع"></div>
         <p id="status" role="status"></p>
         <div id="counts" class="counts" hidden></div>
@@ -554,6 +559,9 @@
         status.textContent = `جاري إعادة المحاولة لـ ${total} جدولًا…`;
       }, { verifyPeriodCount: true });
       report.elapsedMs = performance.now() - start;
+      const names = new Set(report.rows.map(row => row?.schoolName).filter(Boolean));
+      get('daily-school').value = roster.schoolName || (names.size === 1 ? [...names][0] : '');
+      get('daily-print-options').hidden = false;
       current = report;
       summarizeDaily(report);
     } catch (error) {
@@ -898,7 +906,28 @@
   get('pdf').addEventListener('click', () => {
     if (!current) return;
     const { table, totals, result } = pdfContent();
-    if (!globalThis.TaqareeriPrint(table, totals, current.date, result)) {
+    const portrait = get('daily-direction').value === 'portrait';
+    const name = get('daily-name-enabled').checked ? get('daily-school').value.trim() : '';
+    const logo = get('daily-logo').checked;
+    const styles = `@page { size: A4 ${portrait ? 'portrait' : 'landscape'}; margin: 11mm; }
+      .daily-brand { text-align:center; font-size:12pt; font-weight:700; margin-bottom:6pt; break-after:avoid }
+      .daily-brand img { display:block; width:26mm; height:auto; margin:0 auto 3pt }
+      ${portrait ? 'table :is(th,td) { padding:3pt 2pt; font-size:8pt }' : ''}`;
+    const prepare = logo || name ? async copy => {
+      const doc = copy.ownerDocument;
+      const brand = doc.createElement('div');
+      brand.className = 'daily-brand';
+      brand.textContent = name;
+      doc.querySelector('h1').before(brand);
+      if (logo) {
+        const image = doc.createElement('img');
+        image.alt = 'شعار وزارة التعليم';
+        image.src = chrome.runtime.getURL('icons/ministry-of-education.png');
+        brand.prepend(image);
+        await image.decode().catch(() => image.remove());
+      }
+    } : undefined;
+    if (!globalThis.TaqareeriPrint(table, totals, current.date, result, undefined, styles, prepare)) {
       status.textContent = 'اسمح بفتح نافذة التقرير في كروم، ثم اضغط تقرير PDF مرة أخرى.';
     }
   });

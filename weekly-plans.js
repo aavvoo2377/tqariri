@@ -1,6 +1,5 @@
 globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
   const title = 'الخطة الأسبوعية لكل فصل';
-  const { referenceSubject } = globalThis.TaqareeriSchool;
   const sharedRead = globalThis.TaqareeriWeeklyComponents;
   const read = Object.assign((rows, signal, progress, previousDetails) => sharedRead(rows, signal, progress, { plan: true, previousDetails }), {
     lessonIdentifiers: sharedRead.lessonIdentifiers,
@@ -38,6 +37,12 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
     #plans-weekly .plan-filter { margin-bottom: 12px; }
     #plans-weekly select { max-width: 100%; padding: 7px 10px; border: 1px solid #c9d8d5; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
     #plans-weekly .class-plan + .class-plan { margin-top: 20px; }
+    @media screen {
+      #plans-weekly .class-plan {
+        content-visibility: auto;
+        contain-intrinsic-block-size: auto 2000px;
+      }
+    }
     #plans-weekly .plan-table-wrap { overflow-x: auto; }
     #plans-weekly .plan-table { min-width: 580px; }
   `);
@@ -177,7 +182,7 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
         const title = details?.title || lesson.title;
         const subject = row.insertCell(1);
         subject.textContent = lesson.subject || (details?.subject && roomKey(details.subject) !== roomKey(title ?? '') ? details.subject : '')
-          || referenceSubject(room.name, title) || (item.unverified ? '—' : 'المادة غير متاحة');
+          || (item.unverified ? '—' : 'المادة غير متاحة');
         lessonTitle.textContent = title || '';
         if (item.unverified || lesson.state === 'unprepared' || lesson.state === 'scheduled' || !title) lessonTitle.append(element('small',
           item.unverified ? 'تعذّر التحقق من الدرس' : lesson.state === 'unprepared' ? 'غير محضّر'
@@ -205,9 +210,15 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
   const classroomKey = name => roomKey(name.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')).replace(/\s*\/\s*/g, '/');
   const shortRoom = name => classroomKey(name.split(/\s*[-–—]\s*/).at(-1));
   const subjectKey = name => roomKey(name).replace(/[\p{P}\p{S}\s]/gu, '').replace(/ة/g, 'ه');
+  const validSubject = (name, title) => {
+    const key = subjectKey(name ?? '');
+    return Boolean(key && !/^(?:المادهغيرمتاحه|غيرمتاح|غيرمتاحه|غيرمحدد|غيرمحدده)$/.test(key) &&
+      (key === 'نشاط' || key !== subjectKey(title ?? '')));
+  };
   const isBreak = name => /^(?:الراحه|راحه|الفسحه|فسحه|استراحه|الاستراحه)$/.test(subjectKey(name));
-  const teacherKey = name => roomKey(name).replace(/^(?:الاستاذ|ا\.)\s+/, '')
-    .replace(/(^|\s)عبد\s+(?=ال)/g, '$1عبد').replace(/ة/g, 'ه');
+  const teacherKey = name => roomKey((name || '').replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')).replace(/^(?:الاستاذ|ا\.)\s+/, '')
+    .replace(/(^|\s)عبد\s+(?=ال)/g, '$1عبد').replace(/ة/g, 'ه')
+    .replace(/\s+(?:بن|ابن)\s+/g, ' ').trim();
   const shortTeacher = key => {
     const words = key.split(' ');
     return words.length > 1 ? words[0] + ' ' + words.at(-1) : '';
@@ -334,15 +345,19 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
       }
     }
     const shortNames = new Map();
+    const fullNames = new Map();
     for (const row of rows) {
-      const key = shortTeacher(teacherKey(row.name));
+      const name = teacherKey(row.name);
+      const key = shortTeacher(name);
       shortNames.set(key, (shortNames.get(key) ?? 0) + 1);
+      fullNames.set(name, (fullNames.get(name) ?? 0) + 1);
     }
     function sameTeacher(first, second) {
       const a = teacherKey(first);
       const b = teacherKey(second);
       const short = shortTeacher(a);
-      return Boolean(a && b && (a === b || short && short === shortTeacher(b) && shortNames.get(short) === 1));
+      return Boolean(a && b && (a === b && fullNames.get(a) === 1 ||
+        short && short === shortTeacher(b) && shortNames.get(short) === 1));
     }
     const today = school.localDate();
     const sunday = school.shiftDate(today, -school.weekday(today));
@@ -368,6 +383,7 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
     }
     let omitted = 0;
     let unread = 0;
+    let subjectsFromGrid = 0;
     const retryDays = new Map();
     rows.forEach((teacher, teacherIndex) => teacher.days.forEach((day, index) => {
       if (day.error && !day.scheduleMissing) unread += 1;
@@ -378,12 +394,14 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
         const link = day.links?.[slot];
         const record = details.get(link);
         const title = record?.title || lesson.title;
-        const courses = [...new Set([subjectKey(lesson.subject), ...[record?.subject, lesson.calendarSubject, referenceSubject(name, title)]
+        const courses = [...new Set([subjectKey(lesson.subject), ...[record?.subject, lesson.calendarSubject]
           .map(subjectKey).filter(subject => subject !== subjectKey(title))].filter(Boolean))];
         const subjectIds = [lesson.subjectId, record?.subjectId].filter(Boolean).map(String);
         const sourceSlot = lesson.nativeSlot ?? slot;
-        const key = roomKeysById.get(lesson.classroomId) || (name ? roomId(name)
-          : findRoom(dates[index], sourceSlot, teacher.name, courses, subjectIds));
+        const knownById = roomKeysById.get(lesson.classroomId);
+        const knownByName = name ? roomId(name) : null;
+        const key = knownByName && rooms.has(knownByName) ? knownByName : knownById || knownByName
+          || findRoom(dates[index], sourceSlot, teacher.name, courses, subjectIds);
         if (!key) { omitted += 1; return; }
         if (!rooms.has(key)) rooms.set(key, { name, days: dates.map(() => []) });
         rooms.get(key).days[index].push({ lesson, details: record, slot: sourceSlot, sourceSlot,
@@ -404,7 +422,21 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
           });
         }
         const ordered = orderLessons(candidates, assignments, sameTeacher);
+        // The class schedules screen uses exactly this grid and weekday/slot key.
+        // The plan already establishes the classroom and the date of each lesson.
+        // Recover only the subject, keeping the original lesson details.
+        const classGrid = grids.get(key);
         for (const item of ordered) {
+          const title = item.details?.title || item.lesson.title;
+          if (!item.unverified && !validSubject(item.lesson.subject, title) && classGrid &&
+              item.sourceSlot === item.slot && item.teacher &&
+              (!item.lesson.classroom || gridRoomKey(shortRoom(item.lesson.classroom)) === gridRoomKey(shortRoom(room.name)))) {
+            const cell = classGrid.get(`${school.weekday(date)}:${item.slot}`);
+            if (cell?.subject && !isBreak(cell.subject) && sameTeacher(item.teacher, cell.teacher)) {
+              item.lesson = { ...item.lesson, subject: cell.subject, subjectFromClassGrid: true };
+            }
+          }
+          if (item.lesson.subjectFromClassGrid && !item.unverified) subjectsFromGrid += 1;
           if (!item.unverified) continue;
           const assignment = assignments.get(item.slot);
           const assigned = assignment?.teacher
@@ -421,24 +453,281 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
         return ordered;
       });
     }
-    return { rooms, omitted, unread, retryDays };
+    return { rooms, omitted, unread, retryDays, subjectsFromGrid };
+  }
+
+  // Never import the undated grid as another week's timetable. Only copy the
+  // subject of a dated lesson when room, teacher, weekday and period agree.
+  const fullTeacherKey = name => teacherKey(name || '').replace(/[\s\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  const gridRoomKey = name => classroomKey(name || '').replace(/\s+/g, '');
+  async function resolvePlanCourses({ rows, dates, school, details, courseClasses, goalCatalog = new Map() }, signal) {
+    const byClass = new Map(), byName = new Map(), pending = [];
+    const index = (map, key, grid) => {
+      if (key) map.set(key, map.has(key) && map.get(key) !== grid ? null : grid);
+    };
+    const teacherCounts = new Map(), abbreviatedCounts = new Map();
+    for (const row of rows) {
+      const key = fullTeacherKey(row.name);
+      teacherCounts.set(key, (teacherCounts.get(key) || 0) + 1);
+      const short = shortTeacher(teacherKey(row.name));
+      if (short) abbreviatedCounts.set(short, (abbreviatedCounts.get(short) || 0) + 1);
+    }
+    for (const grid of courseClasses ?? []) {
+      index(byClass, String(grid.classroomId ?? ''), grid);
+      index(byName, gridRoomKey(grid.name), grid);
+      index(byName, gridRoomKey(shortRoom(grid.name)), grid);
+    }
+    for (const row of rows) row.days.forEach((day, dayIndex) => {
+      if (day.error || day.holiday) return;
+      day.periods.forEach((lesson, slot) => {
+        if (!lesson) return;
+        const record = details.get(day.links?.[slot]);
+        if (validSubject(lesson.subject, record?.title || lesson.title)) return;
+        lesson.subject = '';
+        const name = gridRoomKey(lesson.classroom);
+        const roomId = String(lesson.classroomId ?? '');
+        const named = byName.has(name) ? byName.get(name) : byName.get(gridRoomKey(shortRoom(lesson.classroom || '')));
+        const grid = byClass.has(roomId) ? byClass.get(roomId) : named;
+        if (named && named !== grid) return;
+        if (!grid || (roomId && grid.classroomId && String(grid.classroomId) !== roomId)) return;
+        const ids = new Set([lesson.subjectId, record?.subjectId].filter(Boolean).map(String));
+        const options = grid.options ?? [];
+        const teacher = fullTeacherKey(row.name);
+        if (dates[dayIndex] && teacher && teacherCounts.get(teacher) === 1 &&
+            (lesson.confirmedSlot || Number.isInteger(lesson.nativeSlot))) {
+          const weekday = school.weekday(dates[dayIndex]);
+          const period = lesson.nativeSlot ?? slot;
+          const cell = grid.slots.get(weekday + ':' + period);
+          const cellTeacher = teacherKey(cell?.teacher || '');
+          const rowTeacher = teacherKey(row.name);
+          const short = shortTeacher(rowTeacher);
+          const abbreviated = short && abbreviatedCounts.get(short) === 1 && short === shortTeacher(cellTeacher);
+          const teacherMatches = fullTeacherKey(cell?.teacher) === teacher || abbreviated;
+          if (cell?.subject && !isBreak(cell.subject) && teacherMatches) {
+            lesson.subject = cell.subject;
+            lesson.subjectFromClassGrid = true;
+            return;
+          }
+        }
+        if (ids.size > 1) return;
+        const exact = new Set(options.filter(([id]) => ids.has(String(id))).map(([, course]) => course));
+        if (exact.size === 1) { lesson.subject = [...exact][0]; return; }
+        const lessonId = String(record?.lessonId || (!record && day.componentIds?.[slot]?.TreeId) || '').trim().toLowerCase();
+        if (!lessonId || /^(?:0+|undefined|null)$/.test(lessonId)) return;
+        const choices = options.filter(([id, course]) => id && String(id) !== '0' && course && course !== 'نشاط'
+          && (!exact.size || ids.has(String(id))));
+        const cachedChoices = choices.filter(([id]) => goalCatalog.has(String(id)));
+        if (cachedChoices.length === choices.length && choices.length) pending.push({ lesson, lessonId, choices: cachedChoices });
+      });
+    });
+    const lessons = new Map();
+    const cachedIds = new Set(pending.flatMap(item => item.choices.map(([id]) => String(id))));
+    await Promise.all([...cachedIds].map(async subjectId => {
+      const catalog = await goalCatalog.get(subjectId);
+      lessons.set(subjectId, new Set((catalog ?? []).map(entry => String(entry?.LessonId ?? entry?.lessonId ?? '').trim().toLowerCase())));
+    }));
+    signal.throwIfAborted();
+    for (const { lesson, lessonId, choices } of pending) {
+      const matches = new Map();
+      for (const [id, course] of choices) {
+        if (lessons.get(String(id))?.has(lessonId)) matches.set(subjectKey(course), course);
+      }
+      if (matches.size === 1) lesson.subject = matches.values().next().value;
+    }
+  }
+
+  // Use only the school grids and lesson evidence read during this operation.
+  // A unique official lesson ID or an identical title and objectives can confirm
+  // a course when the undated grid does not identify the same teacher.
+  async function completeRemainingSubjects(prepared, { courseClasses, dates, school, goalCatalog = new Map() }, signal) {
+    const grids = new Map();
+    const index = (name, grid) => {
+      const key = gridRoomKey(name);
+      if (key) grids.set(key, grids.has(key) && grids.get(key) !== grid ? null : grid);
+    };
+    for (const grid of courseClasses ?? []) {
+      index(grid.name, grid);
+      index(shortRoom(grid.name), grid);
+    }
+    const gridFor = name => {
+      const key = gridRoomKey(name);
+      return grids.has(key) ? grids.get(key) : grids.get(gridRoomKey(shortRoom(name)));
+    };
+    const lessonId = item => {
+      const id = String(item.details?.lessonId ?? '').trim();
+      return /^(?:0*|undefined|null)$/i.test(id) ? '' : id.toLowerCase();
+    };
+    const evidenceKey = item => {
+      const title = subjectKey(item.details?.title || item.lesson.title || '');
+      const goals = subjectKey((item.details?.goals ?? []).join(' '));
+      return title && goals ? title + ':' + goals : '';
+    };
+    const byId = new Map(), byContent = new Map();
+    function add(map, key, subject) {
+      if (!key) return;
+      if (!map.has(key)) map.set(key, new Set());
+      map.get(key).add(subjectKey(subject));
+    }
+    for (const room of prepared.rooms.values()) for (const item of room.days.flat()) {
+      if (item.unverified) continue;
+      const title = item.details?.title || item.lesson.title;
+      const subject = validSubject(item.lesson.subject, title) ? item.lesson.subject : item.details?.subject;
+      if (!validSubject(subject, title) || isBreak(subject)) continue;
+      add(byId, lessonId(item), subject);
+      add(byContent, evidenceKey(item), subject);
+    }
+
+    const pending = [], requested = new Set();
+    for (const room of prepared.rooms.values()) {
+      const grid = gridFor(room.name);
+      if (!grid) continue;
+      const names = new Map(), ids = new Map();
+      const addCourse = (id, name) => {
+        if (!name || isBreak(name) || !id) return;
+        const key = subjectKey(name);
+        const value = String(id);
+        if (!ids.has(value)) ids.set(value, new Set());
+        ids.get(value).add(key);
+      };
+      for (const cell of grid.slots.values()) {
+        if (!cell.subject || isBreak(cell.subject)) continue;
+        names.set(subjectKey(cell.subject), cell.subject);
+        addCourse(cell.subjectId, cell.subject);
+      }
+      for (const [id, subject] of grid.options ?? []) {
+        if (names.has(subjectKey(subject))) addCourse(id, subject);
+      }
+      room.days.forEach((items, dayIndex) => {
+        for (const item of items) {
+          const title = item.details?.title || item.lesson.title;
+          if (item.unverified || validSubject(item.lesson.subject, title) || validSubject(item.details?.subject, title)) continue;
+          const id = lessonId(item);
+          const known = new Set([...(byId.get(id) ?? []), ...(byContent.get(evidenceKey(item)) ?? [])]);
+          if (known.size === 1 && names.has(known.values().next().value)) {
+            item.lesson = { ...item.lesson, subject: names.get(known.values().next().value) };
+            continue;
+          }
+          if (known.size > 1 || !id) continue;
+          const cell = grid.slots.get(school.weekday(dates[dayIndex]) + ':' + item.slot);
+          // The slot is only a candidate for the independent curriculum check.
+          // Never copy its subject on that basis alone.
+          const candidates = [...ids].filter(([, values]) => values.size === 1);
+          const preferred = candidates.filter(([, values]) => cell?.subject && values.has(subjectKey(cell.subject)));
+          for (const [courseId] of preferred) if (!goalCatalog.has(courseId)) requested.add(courseId);
+          pending.push({ item, id, names, candidates });
+        }
+      });
+    }
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+    const queue = [...requested];
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+      while (!limit.aborted && next < queue.length) {
+        await sharedRead.courseCatalog({ subjectId: queue[next++] }, goalCatalog, limit);
+      }
+    }));
+    signal.throwIfAborted();
+    const catalogIds = new Map();
+    const cached = new Set(pending.flatMap(({ candidates }) => candidates.map(([id]) => id)).filter(id => goalCatalog.has(id)));
+    await Promise.all([...cached].map(async id => {
+      const catalog = await goalCatalog.get(id);
+      catalogIds.set(id, new Set((catalog ?? []).map(entry => String(entry?.LessonId ?? entry?.lessonId ?? '').trim().toLowerCase()).filter(Boolean)));
+    }));
+    for (const { item, id, names, candidates } of pending) {
+      const matches = new Set();
+      for (const [courseId, keys] of candidates) if (catalogIds.get(courseId)?.has(id)) {
+        for (const key of keys) matches.add(key);
+      }
+      if (matches.size === 1) {
+        const name = names.get(matches.values().next().value);
+        if (name) item.lesson = { ...item.lesson, subject: name };
+      }
+    }
+    return prepared;
+  }
+
+  async function completePlanAssignments(prepared, input, teachers, signal, progress) {
+    const service = globalThis.TaqareeriTeacherAssignments;
+    const { school, dates, courseClasses } = input;
+    const schoolId = school.selectedSchoolId?.();
+    if (!service || !schoolId) return prepared;
+    const today = school.localDate();
+    const sunday = school.shiftDate(today, -school.weekday(today));
+    const currentWeek = dates[0] === sunday;
+    const rows = teachers.map(teacher => ({ name: teacher.name, days: dates.map(() => ({ periods: [] })) }));
+    const pending = new Map();
+    const grids = new Map();
+    for (const grid of courseClasses ?? []) {
+      const key = gridRoomKey(grid.name);
+      grids.set(key, grids.has(key) ? null : grid);
+      const short = gridRoomKey(shortRoom(grid.name));
+      if (short !== key) grids.set(short, grids.has(short) && grids.get(short) !== grid ? null : grid);
+    }
+    for (const room of prepared.rooms.values()) room.days.forEach((items, dayIndex) => {
+      const key = gridRoomKey(room.name);
+      const grid = grids.has(key) ? grids.get(key) : grids.get(gridRoomKey(shortRoom(room.name)));
+      for (const item of items) {
+        const title = item.details?.title || item.lesson.title;
+        if (item.unverified || !rows[item.teacherIndex] || validSubject(item.lesson.subject, title) || validSubject(item.details?.subject, title)) continue;
+        const lesson = { ...item.lesson, subject: '', classroom: room.name,
+          classroomId: item.lesson.classroomId || grid?.classroomId,
+          subjectId: item.details?.subjectId || item.lesson.subjectId };
+        const cell = grid?.slots.get(school.weekday(dates[dayIndex]) + ':' + item.slot);
+        rows[item.teacherIndex].days[dayIndex].periods.push(lesson);
+        pending.set(lesson, { item, cell, grid });
+      }
+    });
+    if (!pending.size) return prepared;
+    const normalizeCourse = name => roomKey(name || '').replace(/(?:^|\s)ال(?=\p{L})/gu, ' ').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+    function validateCandidate(lesson, subject, exactSubject) {
+      // Current and upcoming plans may use a unique official assignment.
+      // For historical plans, require the exact course ID or corroboration.
+      if (exactSubject || currentWeek || dates[0] > today) return true;
+      const { cell, grid } = pending.get(lesson) ?? {};
+      if (!cell?.subject || !grid) return false;
+      if (subjectKey(cell.subject) === subjectKey(subject)) return true;
+      const short = normalizeCourse(cell.subject), full = normalizeCourse(subject);
+      // Course labels can be shortened in the table. Require a unique matching
+      // displayed course, and a complete word boundary, not a substring.
+      if (!short || !full || !short.includes(' ') || !full.startsWith(short + ' ')) return false;
+      const matched = new Set([...grid.slots.values()].map(entry => normalizeCourse(entry.subject))
+        .filter(name => name && (full === name || full.startsWith(name + ' '))));
+      return matched.size === 1 && matched.has(short);
+    }
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
+    try {
+      await service.completeSchedules(rows, teachers, schoolId, currentWeek, limit,
+        (done, total) => progress('إسنادات المعلمين', done, total),
+        { allowUniqueClassAssignment: true, validateCandidate });
+    } catch (error) {
+      if (!limit.aborted) throw error;
+      signal.throwIfAborted();
+    }
+    if (school.selectedSchoolId?.() !== schoolId) throw Error('تغيّرت المدرسة أثناء استكمال أسماء المواد.');
+    for (const [lesson, { item }] of pending) if (lesson.subject) item.lesson = { ...item.lesson, subject: lesson.subject };
+    return prepared;
   }
 
   async function verify(input, teachers, signal, progress) {
+    await resolvePlanCourses(input, signal);
     const initial = prepare(input);
     const { school, dates, details, rows, courseClasses } = input;
     const { retryDays } = initial;
-    if (!retryDays.size) return initial;
+    const missing = item => !item.unverified && item.teacherIndex !== undefined && !item.lesson.subject &&
+      !validSubject(item.details?.subject, item.details?.title || item.lesson.title);
+    initial.gridsRead = (courseClasses ?? []).filter(grid => grid.slots.size).length;
+    if (!retryDays.size) return completePlanAssignments(await completeRemainingSubjects(initial, input, signal), input, teachers, signal, progress);
     const total = [...retryDays.values()].reduce((sum, days) => sum + days.size, 0);
     let done = 0;
     progress('جداول المعلمين', done, total);
     const refreshed = await school.readWeek(teachers, dates, signal, () => progress('جداول المعلمين', ++done, total), () => {}, {
-      retryDays, maxOpenSchedules: 3, verifySelectedDate: true, includeSubjects: true, useCalendarSchedule: true, identifyComponents: read.lessonIdentifiers,
+      retryDays, maxOpenSchedules: 3, verifySelectedDate: true, includeSubjects: true, useCalendarSchedule: false, identifyComponents: read.lessonIdentifiers,
     });
     const reread = refreshed.map(row => ({ ...row, days: row.days.map(day => day && !day.error ? day : { periods: [] }) }));
     const { details: extraDetails } = await read(reread, signal, (done, total) => progress('تفاصيل الدروس', done, total), details);
     signal.throwIfAborted();
     school.applySubjectNames(reread, dates, courseClasses ?? [], extraDetails);
+    await resolvePlanCourses({ ...input, rows: reread, details: extraDetails }, signal);
     const trialRows = rows.map((row, teacher) => ({ ...row, days: row.days.map((day, index) => {
       const fresh = refreshed[teacher].days[index];
       return fresh && !fresh.error ? fresh : day;
@@ -455,6 +744,12 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
         const existingSlots = new Set(items.map(item => item.slot));
         const merged = items.map(item => {
           const candidate = bySlot.get(item.slot);
+          if (missing(item) && candidate && !candidate.unverified && candidate.lesson.subject &&
+              item.teacherIndex === candidate.teacherIndex && item.sourceSlot === candidate.sourceSlot &&
+              gridRoomKey(shortRoom(item.lesson.classroom || '')) === gridRoomKey(shortRoom(candidate.lesson.classroom || ''))) {
+            recovered += 1;
+            return { ...item, lesson: { ...item.lesson, subject: candidate.lesson.subject } };
+          }
           if (!item.unverified || !candidate || candidate.unverified || kept.has(source(candidate))) return item;
           kept.add(source(candidate));
           recovered += 1;
@@ -474,20 +769,12 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
       initial.rooms.set(key, room);
       recovered += room.days.reduce((total, items) => total + items.filter(item => !item.unverified).length, 0);
     }
-    return { ...initial, attempted: total, recovered };
+    return completePlanAssignments(await completeRemainingSubjects({ ...initial, attempted: total, recovered }, input, signal), input, teachers, signal, progress);
   }
 
   function render({ prepared, dates, dayNames, holidays, week, term, classrooms, schoolName, target, counts }) {
-    const { rooms, omitted, unread, attempted, recovered } = prepared;
+    const { rooms } = prepared;
     const plans = [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name, 'ar', { numeric: true }));
-    let missingText = 0;
-    let unverified = 0;
-    for (const { days } of plans) for (const items of days) for (const item of items) {
-      const { lesson, details: record } = item;
-      if (item.unverified) unverified += 1;
-      else if (lesson.state !== 'unprepared' && lesson.subject !== 'نشاط'
-          && (!(record?.title || lesson.title) || (!record?.goals?.length && record?.counts?.objectives !== 0))) missingText += 1;
-    }
     const withLessons = plans.filter(room => room.days.some(day => day.some(item => !item.unverified))).length;
     const sections = plans.map(room => classPlan(room, { dates, dayNames, holidays, week, term, schoolName }));
     const filter = element('div', '', 'toolbar plan-filter');
@@ -502,14 +789,7 @@ globalThis.TaqareeriWeeklyPlans = (shadow, discoverClasses) => {
     }));
     filter.append(label, select);
     target.replaceChildren(...(sections.length ? [filter, ...sections] : []));
-    counts.replaceChildren(...[
-      `الفصول ذات الحصص المقروءة: ${withLessons} من ${plans.length}`,
-      unread ? `جداول معلّمين تعذّرت قراءتها: ${unread}` : '',
-      omitted ? `حصص بلا اسم فصل مقروء: ${omitted}` : '',
-      attempted ? `جداول أُعيد التحقق منها: ${attempted} · حصص تأكّدت بعد الإعادة: ${recovered}` : '',
-      unverified ? `حصص تعذّر التحقق من درسها: ${unverified}` : '',
-      missingText ? `حصص تعذّرت قراءة عنوانها أو أهدافها: ${missingText}` : '',
-    ].filter(Boolean).map(text => element('span', text, 'badge')));
+    counts.replaceChildren();
     const note = schoolName ? '' : 'لم يظهر اسم المدرسة تلقائيًا في بيانات مدرستي.';
     return {
       hasPlans: plans.length > 0,

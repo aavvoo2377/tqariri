@@ -18,7 +18,12 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
   const pageParameter = /^(?:page|pageindex|pagenumber)$/i;
   const classroomLabel = /^(?:(?:اسم )?الفصل(?: المدرسي| المسند)?|الشعبة|حالة (?:التسكين|الاسناد))$/;
   const classroomField = /^(?:(?:student|school|assigned)?classroom(?:id|name)?|section(?:id|name)?)$/i;
+  const emailField = 'البريد الإلكتروني';
+  const emailWarning = emailField + ' ناقص';
+  const guardianField = 'جوال ولي الأمر';
+  const guardianMobile = /(?:جوال|الهاتف المحمول|هاتف)\s*ل?ول[يى]\s*الامر|ولي\s*الامر.*(?:جوال|هاتف)|^(?:parent|guardian|father)[._-]?(?:mobile|phone)(?:number|no)?$|^(?:mobile|phone)(?:number)?(?:parent|guardian)$/i;
   const fields = [
+    [emailField, /^(?:(?:عنوان )?(?:البريد الالكتروني|البريد الالكترونى|الايميل)(?: للطالب| الخاص بالطالب)?|(?:student|user|personal)?e[-_ ]?mail(?:address)?)\s*[:：*]*$/i],
     ['السجل المدني', /رقم (?:الهوية|السجل المدني|الاقامة)|السجل المدني|^(?:national(?:id(?:number)?|number)|identity(?:id|number)|idnumber|civil(?:id|number)|nin)$/i],
     ['رقم الجوال', /الجوال|الهاتف المحمول|^(?:mobile(?:number)?|phonenumber|phone|parentmobile|guardianmobile)$/i],
   ];
@@ -26,31 +31,68 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     .replace(/[أإآ]/g, 'ا').replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15)).replace(/\s+/g, ' ').trim();
   const valueOf = element => element.matches('input, select, textarea') ? element.value : element.textContent;
   const present = value => !!normalize(value) && !/^(?:[-–—]+|0|null|اختر.*|غير (?:متوفر|محدد|مسند)|لا (?:يوجد|توجد).*)$/i.test(normalize(value));
-  const validMobile = value => /^(?:(?:\+966|00966|966)5\d{8}|05\d{8})$/.test(normalize(value).replace(/[\s()-]/g, ''));
+  const validMobile = value => /^(?:(?:\+966|00966|966)5\d{8}|05\d{8})$/.test(normalize(value).replace(/[\s()\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff-]/g, ''));
   const unassignedClass = /^(?:[-–—]+|0+|00000000-0000-0000-0000-000000000000|null|غير (?:مسند|مسكن|متاح|متوفر|محدد)(?: (?:الى (?:فصل|الفصل)|في (?:فصل|الفصل)|ل(?:فصل|لفصل)))?|بدون فصل|بلا فصل|لا (?:يوجد(?: فصل)?|توجد(?: شعبة)?)(?: مسند[ةه]?)?|لم يتم (?:التسكين|تسكين الطالب|تعيينه على فصل))$/i;
   const noAssignedClass = 'الطالب غير مسند إلى فصل';
   const identityField = 'السجل المدني';
   const identityLabel = /^(?:رقم (?:الهوية(?: الوطنية)?|هوية الطالب|الاقامة)(?:\s*\/\s*الاقامة)?|(?:رقم )?السجل المدني)$/;
-  const auditIdentityNumber = value => /^\d{8,}$/.test(value) && !validMobile(value);
-  function identityLengthNote(identity) {
-    const length = identity?.length;
-    if (!length || (length >= 10 && length <= 14)) return '';
-    return `رقم الهوية يتكوّن من ${length} ${length < 10 ? 'أرقام' : 'رقمًا'}`;
+  const labelledIdentity = value => /^\d{8,}$/.test(value);
+  const auditIdentityNumber = value => labelledIdentity(value) && !validMobile(value);
+  function identityNoteFor(identity) {
+    if (!identity) return '';
+    const notes = [];
+    if (identity.startsWith('0')) notes.push('خطأ في رقم الهوية أو الإقامة، يبدأ بصفر');
+    if (identity.length !== 10) {
+      notes.push(`رقم الهوية أو الإقامة يتكوّن من ${identity.length} خانات، المطلوب 10`);
+    }
+    return notes.join('، ');
   }
   const studentTableStyles = `
+    .audit-section .audit-table tbody .audit-ok td,
+    .audit-section .audit-table tbody .audit-alert > * {
+      font-weight: bold; print-color-adjust: exact; padding: 9px 12px;
+    }
+    .audit-section .audit-table tbody .audit-ok td {
+      color: #086542; background: #e4f7ee; border: 1px solid #b4e3cf; text-align: right;
+    }
+    .audit-section .audit-table tbody .audit-alert > * {
+      color: #a51e24; background: #fff3f2; border-color: #f4d2ce;
+    }
+    .audit-section.audit-compact + .audit-section { break-before: auto; }
+    .audit-section.audit-compact { break-inside: avoid; }
+    .audit-toggle { float: left; padding: 3px 12px; font-size: 13px; border: 1px solid #98cbbb; border-radius: 7px; color: #086542; background: white; cursor: pointer; }
+    .audit-toggle:hover { background: #effaf5; }
+    .audit-toggle::after { content: ' ▾'; }
+    .audit-toggle[aria-expanded=true]::after { content: ' ▴'; }
+    .audit-records { max-height: 340px; overflow: auto; border: 1px solid #d4e0dd; border-radius: 8px; margin-top: 6px; }
+    .audit-records .audit-table tbody td:first-of-type { color: #086542; font-weight: bold; }
+    @media print { .audit-toggle, .audit-records { display: none !important; } }
     .audit-students thead th:first-child { width: 41%; }
     .audit-students thead th:nth-child(2) { width: 19%; }
     .audit-students thead th:nth-child(3) { width: 13%; }
+    .audit-students:has(.audit-action) thead th:first-child { width: 26%; }
+    .audit-students:has(.audit-action) thead th:nth-child(2) { width: 16%; }
+    .audit-students:has(.audit-action) thead th:nth-child(3) { width: 11%; }
+    .audit-students .audit-action { width: 18%; text-align: center; }
+    .audit-action button { padding: 6px 10px; font-size: 13px; color: #08665c; background: white; border: 1px solid #91c5ba; border-radius: 8px; cursor: pointer; }
+    .audit-action button:hover { background: #e1f5ef; }
+    .student-without-class .audit-action { font-weight: bold; }
     .audit-students .student-identity { direction: ltr; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-    .audit-students .identity-length-note { background: #fff0b3; color: #624600; border-radius: 3px; padding: 1px 4px; print-color-adjust: exact; }
+    .audit-table .audit-note { display: block; text-align: center; line-height: 1.5; break-inside: avoid; }
+    .audit-table .audit-note + .audit-note { margin-top: 5px; }
+    .audit-students .identity-length-note { display: inline-block; max-width: 100%; overflow-wrap: anywhere; background: #fff0b3; color: #624600; border-radius: 3px; padding: 1px 4px; print-color-adjust: exact; }
   `;
   const styles = new CSSStyleSheet();
-  styles.replaceSync(studentTableStyles);
+  styles.replaceSync(studentTableStyles + `
+    .audit-options { display:flex; align-items:center; flex-wrap:wrap; gap:10px 22px; padding:10px 14px; margin-bottom:12px; background:white; border:1px solid #d4e5e1; border-radius:10px; }
+    .audit-options label { display:inline-flex; gap:7px; align-items:center; cursor:pointer; font-weight:normal; }
+    .audit-options input { width:16px; height:16px; margin:0; accent-color:#136b60; cursor:pointer; }
+  `);
   shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, styles];
   const dialog = document.createElement('dialog');
   dialog.dir = 'rtl';
   dialog.setAttribute('aria-labelledby', 'data-check-title');
-  dialog.innerHTML = '<header><h1 id="data-check-title">التحقق من نقص البيانات</h1><button id="data-check-close" type="button">إغلاق</button></header><section class="body"><div class="toolbar"><button class="primary" id="data-check-start" type="button">بدء التحقق</button><button id="data-check-stop" type="button" hidden>إيقاف التحقق</button><label>اتجاه الطباعة <select id="data-check-orientation"><option value="landscape">عرضي</option><option value="portrait">طولي</option></select></label><button id="data-check-pdf" type="button" disabled>تقرير PDF</button></div><p id="data-check-status" role="status"></p><div class="counts" id="data-check-counts"></div><div class="audit-sections" id="data-check-result" hidden></div></section>';
+  dialog.innerHTML = '<header><h1 id="data-check-title">التحقق من نقص البيانات</h1><button id="data-check-close" type="button">إغلاق</button></header><section class="body"><div class="audit-options" role="group" aria-label="خيارات التحقق من بيانات الطلاب"><strong>بيانات الطلاب</strong><label><input type="checkbox" id="skip-guardian">استثناء جوال ولي الأمر</label><label><input type="checkbox" id="skip-email">استثناء البريد الإلكتروني للطالب</label></div><div class="toolbar"><button class="primary" id="data-check-start" type="button">بدء التحقق</button><button id="data-check-stop" type="button" hidden>إيقاف التحقق</button><label>اتجاه الطباعة <select id="data-check-orientation"><option value="landscape">عرضي</option><option value="portrait">طولي</option></select></label><button id="data-check-pdf" type="button" disabled>تقرير PDF</button></div><p id="data-check-status" role="status"></p><div class="counts" id="data-check-counts"></div><div class="audit-sections" id="data-check-result" hidden></div></section>';
   shadow.append(dialog);
   const progressBar = document.createElement('progress');
   progressBar.hidden = true;
@@ -64,6 +106,11 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
   const start = get('data-check-start');
   const stop = get('data-check-stop');
   const pdf = get('data-check-pdf');
+  const skipGuardian = get('skip-guardian');
+  const skipEmail = get('skip-email');
+  function exclusions() {
+    return { guardian: skipGuardian.checked, email: skipEmail.checked };
+  }
   let active = null;
 
   function reportSection(group, rows) {
@@ -78,11 +125,71 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     table.className = students ? 'audit-table audit-students' : 'audit-table';
     table.setAttribute('aria-label', group.title);
     table.innerHTML = students
-      ? '<thead><tr><th scope="col">اسم الطالب</th><th scope="col">رقم الهوية</th><th scope="col">الحالة</th><th scope="col">نتيجة التحقق</th></tr></thead><tbody></tbody>'
+      ? '<thead><tr><th scope="col">اسم الطالب</th><th scope="col">رقم الهوية</th><th scope="col">الحالة</th><th scope="col">نتيجة التحقق</th><th class="audit-action" scope="col">الإجراء</th></tr></thead><tbody></tbody>'
       : '<thead><tr><th scope="col">الاسم أو الفصل</th><th scope="col">الحالة</th><th scope="col">نتيجة التحقق</th></tr></thead><tbody></tbody>';
+    let records;
     const body = table.tBodies[0];
-    for (const [name, state, note, , identity] of rows) {
+    if (!students) {
+      const classes = group.key === 'classes';
+      const exceptions = rows.filter(row => row[1] !== 'مكتمل' || row[3]?.length);
+      if (!exceptions.length) {
+        section.classList.add('audit-compact');
+        if (rows.length) {
+          records = document.createElement('div');
+          records.className = 'audit-records';
+          records.id = 'audit-records-' + group.key;
+          records.hidden = true;
+          const toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.className = 'audit-toggle';
+          toggle.textContent = 'تفاصيل';
+          toggle.setAttribute('aria-controls', records.id);
+          toggle.setAttribute('aria-expanded', 'false');
+          const complete = rows;
+          toggle.onclick = () => {
+            if (!records.childElementCount) {
+              const grid = document.createElement('table');
+              grid.className = 'audit-table';
+              grid.setAttribute('aria-label', group.title);
+              const head = grid.createTHead().insertRow();
+              for (const text of [classes ? 'الفصل' : 'المعلم', 'الحالة', 'نتيجة التحقق']) {
+                const th = document.createElement('th');
+                th.scope = 'col';
+                th.textContent = text;
+                head.append(th);
+              }
+              const data = grid.createTBody();
+              for (const [name, state, note] of complete) {
+                const row = data.insertRow();
+                const label = document.createElement('th');
+                label.scope = 'row';
+                label.textContent = name;
+                row.append(label);
+                row.insertCell().textContent = state;
+                row.insertCell().textContent = note;
+              }
+              records.append(grid);
+            }
+            records.hidden = !records.hidden;
+            toggle.setAttribute('aria-expanded', String(!records.hidden));
+            toggle.textContent = records.hidden ? 'تفاصيل' : 'إخفاء التفاصيل';
+          };
+          title.append(toggle);
+        }
+        table.deleteTHead();
+        const line = body.insertRow();
+        line.className = rows.length ? 'audit-ok' : 'audit-alert';
+        line.insertCell().textContent = !rows.length ? 'لم تُقرأ سجلات للتحقق منها'
+          : classes ? 'جميع الفصول مكتملة' : 'جميع بيانات المعلمين مكتملة';
+      } else {
+        table.tHead.rows[0].cells[0].textContent = classes ? 'الفصل' : 'المعلم';
+        table.tHead.rows[0].cells[2].textContent = 'الملاحظة';
+      }
+      rows = exceptions;
+    }
+    for (const [name, state, note, , identity, , profile] of rows) {
       const line = body.insertRow();
+      if (!students) line.className = 'audit-alert';
       if (group.key === 'students' && state === 'نقص') line.className = 'student-without-class';
       const label = document.createElement('th');
       label.scope = 'row';
@@ -95,27 +202,41 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       }
       line.insertCell().textContent = state;
       const details = line.insertCell();
-      const warning = students && identityLengthNote(identity);
-      if (warning) {
-        const parts = note.split(' · ');
-        for (const [index, part] of parts.entries()) {
-          if (index) details.append(' · ');
-          if (part === warning) {
-            const marker = document.createElement('mark');
-            marker.className = 'identity-length-note';
-            marker.textContent = part;
-            details.append(marker);
-          } else details.append(part);
-        }
-      } else details.textContent = note;
+      const warning = students && identityNoteFor(identity);
+      for (const part of note.split(' · ')) {
+        const item = document.createElement('div');
+        item.className = 'audit-note';
+        if (students && (part === warning || part === emailWarning || part === guardianField + ' ناقص')) {
+          const marker = document.createElement('mark');
+          marker.className = 'identity-length-note';
+          marker.textContent = part;
+          item.append(marker);
+        } else item.textContent = part;
+        details.append(item);
+      }
+      if (students) {
+        const action = line.insertCell();
+        action.className = 'audit-action';
+        if (state === 'نقص') {
+          action.textContent = 'تحتاج تسكين الطالب لفصل';
+        } else if (state === 'للمراجعة' && profile?.origin === location.origin && routes.students.test(profile.pathname)) {
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.textContent = 'تعديل بيانات الطالب';
+          edit.title = 'فتح بيانات ' + name + ' في تبويب جديد';
+          edit.onclick = () => window.open(profile.href, '_blank', 'noopener,noreferrer');
+          action.append(edit);
+        } else action.textContent = '—';
+      }
     }
     if (!body.rows.length) {
       const message = body.insertRow().insertCell();
-      message.colSpan = students ? 4 : 3;
+      message.colSpan = students ? 5 : 3;
       message.textContent = 'لم تظهر مشاكل مؤكدة في الحقول التي أمكن التحقق منها';
     }
     scroller.append(table);
     section.append(title, scroller);
+    if (records) section.append(records);
     return section;
   }
 
@@ -274,23 +395,49 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     return null;
   }
 
-  function formFields(doc) {
+  function formFields(doc, students) {
     const values = new Map();
-    function add(label, value) {
-      const field = fields.find(([, pattern]) => pattern.test(normalize(label)));
+    const mobileInputs = new Set();
+    function add(label, value, fromInput = false) {
+      const field = students && guardianMobile.test(normalize(label)) ? [guardianField] : fields.find(([, pattern]) => pattern.test(normalize(label)));
       if (!field) return;
+      // Prefer actual form controls over nearby labels and display text.
+      if (students && (field[0] === guardianField || field[0] === 'رقم الجوال')) {
+        if (!fromInput && mobileInputs.has(field[0])) return;
+        if (fromInput && !mobileInputs.has(field[0])) {
+          values.delete(field[0]);
+          mobileInputs.add(field[0]);
+        }
+      }
       const current = values.get(field[0]) ?? [];
       current.push(value);
       values.set(field[0], current);
     }
     for (const element of doc.querySelectorAll('input:not([type="hidden"]):not([type="password"]), select, textarea')) {
       const label = [...element.labels ?? []].map(node => node.textContent).join(' ');
-      const keys = [label, element.getAttribute('aria-label'), element.name?.split('.').at(-1), element.id];
+      const keys = [label, element.getAttribute('aria-label'), element.name?.split('.').at(-1), element.id, element.type === 'email' && !label && !element.name && !element.id ? 'email' : ''];
+      const guardian = students && [label, element.getAttribute('aria-label'), element.placeholder, element.name, element.id, element.previousElementSibling?.matches('label') ? element.previousElementSibling.textContent : ''].some(key => guardianMobile.test(normalize(key)));
+      if (guardian) {
+        add(guardianField, valueOf(element), true);
+        continue;
+      }
       const key = keys.find(key => fields.some(([, pattern]) => pattern.test(normalize(key))));
-      if (key) add(key, valueOf(element));
+      if (key) add(key, valueOf(element), true);
     }
     for (const label of doc.querySelectorAll('dt, th, label:not([for])')) {
-      if (label.nextElementSibling && !label.querySelector('input,select,textarea')) add(label.textContent, valueOf(label.nextElementSibling));
+      const next = label.nextElementSibling;
+      if (!next || label.querySelector('input,select,textarea')) continue;
+      if (students && guardianMobile.test(normalize(label.textContent))) {
+        const selector = 'input:not([type="hidden"]):not([type="password"]):not([type="email"])';
+        const input = next.matches(selector) ? next : next.querySelector(selector);
+        if (input) add(guardianField, valueOf(input), true);
+        else if (!mobileInputs.has(guardianField) && !next.matches('input,label,select,textarea') &&
+                 !next.querySelector('input,select,textarea') && (!present(next.textContent) || /[0-9]/.test(normalize(next.textContent)))) {
+          add(guardianField, next.textContent);
+        }
+        continue;
+      }
+      add(label.textContent, valueOf(next));
     }
     return values;
   }
@@ -382,8 +529,8 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       .filter(match => match && identityLabel.test(match[1].trim())).map(match => match[2]);
     const numberAttributes = includeStudentNumber ? [row.dataset.studentNumber, row.querySelector('[data-student-number]')?.dataset.studentNumber] : [];
     return new Set([row.dataset.nationalId, row.querySelector('[data-national-id]')?.dataset.nationalId,
-      row.cells?.[identityIndex]?.textContent, ...labelledNumbers, ...numberAttributes].map(normalize)
-      .filter(value => audit ? auditIdentityNumber(value) : /^\d{10}$/.test(value)));
+      row.cells?.[identityIndex]?.textContent, ...labelledNumbers, ...numberAttributes.filter(value => !audit || !validMobile(value))].map(normalize)
+      .filter(value => audit ? labelledIdentity(value) : /^\d{10}$/.test(value)));
   }
 
   function loginStudent(row, heading, listedClass, source, includeReportIds) {
@@ -422,12 +569,12 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     for (const element of doc.querySelectorAll('input#NationalId, input[name="NationalId" i], input[name$=".NationalId" i], .mb-0.fw-medium.mx-3 small')) {
       const number = normalize(valueOf(element).replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ''))
         .replace(/^(?:رقم\s+)?(?:الهوي[ةه](?: الوطنية)?|السجل المدني|الاقام[ةه])\s*[:：]\s*/, '');
-      if (auditIdentityNumber(number)) result.add(number);
+      if (element.matches('input') ? labelledIdentity(number) : auditIdentityNumber(number)) result.add(number);
     }
     return result;
   }
 
-  function inspect(group, doc, listedClass, student) {
+  function inspect(group, doc, listedClass, student, skip = {}) {
     if (group === 'classes') {
       const grid = [...doc.querySelectorAll('table')].find(table =>
         [...table.rows].some(row => [...row.cells].filter(cell => /^(?:الحص[ةه]|حص[ةه])\s+/.test(normalize(cell.textContent))).length >= 2));
@@ -464,12 +611,12 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       return assigned && assigned === entries.length ? ['مكتمل', 'خانات الجدول المقروءة ممتلئة']
         : ['غير متحقق', 'تعذّر التحقق من بعض خانات جدول الفصل'];
     }
-    const values = doc ? formFields(doc) : new Map();
+    const values = doc ? formFields(doc, group === 'students') : new Map();
     let identity;
     let identityConflict = false;
     if (student) {
       const explicit = values.get(identityField);
-      const candidates = new Set([...(explicit ?? []), ...student.identities].map(normalize).filter(auditIdentityNumber));
+      const candidates = new Set([...(explicit ?? []), ...student.identities].map(normalize).filter(labelledIdentity));
       if (doc) for (const number of nativeProfileIdentities(doc)) candidates.add(number);
       if (!candidates.size && doc) {
         for (const number of profileIdentity(doc, student.name)) candidates.add(number);
@@ -486,16 +633,20 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     const unavailable = [];
     const assigned = group === 'students' ? listedClass ?? (doc ? studentClass(doc) : null) : null;
     if (group === 'students') {
+      const guardianNumbers = skip.guardian ? undefined : values.get(guardianField);
+      if (guardianNumbers && !guardianNumbers.some(present)) issues.push(guardianField + ' ناقص');
+      else if (guardianNumbers && !guardianNumbers.some(validMobile)) issues.push('صيغة جوال ولي الأمر تحتاج مراجعة');
       if (assigned === null) unavailable.push('الفصل');
       if (assigned === false) issues.push(noAssignedClass);
     }
     for (const [field] of fields) {
+      if (field === emailField && (group !== 'students' || skip.email)) continue;
       const entries = values.get(field);
       if (!entries) unavailable.push(field);
       else if (!entries.some(present)) issues.push(field + ' ناقص');
       else if (field === 'رقم الجوال' && entries.filter(present).some(value => !validMobile(value))) issues.push('صيغة رقم الجوال تحتاج مراجعة');
     }
-    const identityNote = identityLengthNote(identity);
+    const identityNote = identityNoteFor(identity);
     if (identityNote) issues.push(identityNote);
     if (issues.length) return [assigned === false ? 'نقص' : 'للمراجعة', issues.join(' · '), unavailable, identity, identityConflict];
     if (unavailable.length) return ['غير متحقق', 'تعذّر التحقق من: ' + unavailable.join('، '), unavailable, identity, identityConflict];
@@ -628,7 +779,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     return { records: [...records.values()], incomplete: incomplete || !!pages.size || !records.size };
   }
 
-  async function collect(group, signal, progress) {
+  async function collect(group, signal, progress, skip) {
     const { records: jobs, incomplete } = await discoverRecords(group, signal);
     const rows = [];
     let index = 0;
@@ -642,14 +793,15 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
         const student = group === 'students' ? { name, identities: identities ?? [] } : undefined;
         try {
           const doc = await read(url, signal, '', Boolean(student), Boolean(student));
-          rows[position] = [name, ...inspect(group, doc, listedClass, student)];
+          rows[position] = [name, ...inspect(group, doc, listedClass, student, skip)];
+          if (student) rows[position][6] = url;
           if (student && rows[position][3]?.includes(identityField) && !jobs[position].classroom && listedClass !== false) {
             jobs[position].classroom = displayedStudentClass(doc);
           }
           readCount += 1;
         } catch {
           signal.throwIfAborted();
-          rows[position] = listedClass === false ? [name, ...inspect(group, null, listedClass, student)]
+          rows[position] = listedClass === false ? [name, ...inspect(group, null, listedClass, student, skip)]
             : [name, 'غير متحقق', 'تعذّرت قراءة السجل'];
         }
         progress(++completed, jobs.length);
@@ -745,7 +897,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       const row = rows[index];
       row[4] = candidates.values().next().value;
       row[3] = row[3].filter(field => field !== identityField);
-      const warning = identityLengthNote(row[4]);
+      const warning = identityNoteFor(row[4]);
       if (row[1] === 'غير متحقق') {
         const remaining = row[3].length ? 'تعذّر التحقق من: ' + row[3].join('، ') : '';
         row[1] = warning ? 'للمراجعة' : remaining ? 'غير متحقق' : 'مكتمل';
@@ -758,6 +910,8 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     if (active) return;
     const operation = new AbortController();
     active = operation;
+    const skip = exclusions();
+    skipGuardian.disabled = skipEmail.disabled = true;
     start.disabled = pdf.disabled = true;
     stop.hidden = false;
     progressBar.hidden = false;
@@ -774,7 +928,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
           progressBar.max = total;
           progressBar.value = done;
           status.textContent = (detail || group.title) + ' · ' + done + ' من ' + total;
-        });
+        }, skip);
         totalRead += readCount;
         if (incomplete || rows.some(row => row[1] === 'غير متحقق' || row[3]?.length)) incompleteSections += 1;
         const summary = document.createElement('span');
@@ -793,6 +947,12 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
           }
         }
         counts.append(summary);
+        if (group.key === 'students' && (skip.guardian || skip.email)) {
+          const info = document.createElement('span');
+          info.className = 'badge';
+          info.textContent = 'استُثني من التحقق: ' + [skip.guardian && guardianField, skip.email && emailField].filter(Boolean).join('، ');
+          counts.append(info);
+        }
         const visibleRows = group.key === 'students'
           ? rows.filter(([, state, , fields]) => state === 'للمراجعة' || state === 'نقص' || fields?.includes(identityField)) : rows;
         result.append(reportSection(group, visibleRows));
@@ -804,6 +964,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       status.textContent = operation.signal.aborted ? 'تم إيقاف التحقق. النتائج المعروضة جزئية.' : 'تعذّر استكمال التحقق.';
     } finally {
       active = null;
+      skipGuardian.disabled = skipEmail.disabled = false;
       start.disabled = false;
       stop.hidden = true;
       progressBar.hidden = true;
@@ -813,12 +974,18 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
   stop.addEventListener('click', () => active?.abort());
   dialog.addEventListener('close', () => active?.abort());
   get('data-check-close').addEventListener('click', () => dialog.close());
+  function exportResult() {
+    const copy = result.cloneNode(true);
+    copy.querySelectorAll('.audit-action').forEach(cell => cell.remove());
+    copy.querySelectorAll('.audit-students td[colspan="5"]').forEach(cell => cell.colSpan = 4);
+    return copy;
+  }
   globalThis.TaqareeriReportWorkbook.bind(pdf, () => globalThis.TaqareeriReportWorkbook.downloadTables(
-    'تقرير التحقق من نقص البيانات', result, [['التاريخ', school.localDate()], ['حالة القراءة', status.textContent]]), status);
+    'تقرير التحقق من نقص البيانات', exportResult(), [['التاريخ', school.localDate()], ['حالة القراءة', status.textContent]]), status);
   pdf.addEventListener('click', () => {
     const orientation = get('data-check-orientation').value === 'portrait' ? 'portrait' : 'landscape';
-    const printStyles = studentTableStyles + `@page { size: A4 ${orientation}; margin: 11mm; }`;
-    if (!globalThis.TaqareeriPrint(result, counts, school.localDate(), status.textContent, 'تقرير التحقق من نقص البيانات', printStyles)) {
+    const printStyles = studentTableStyles + `.audit-toggle, .audit-records { display: none !important; } @page { size: A4 ${orientation}; margin: 11mm; }`;
+    if (!globalThis.TaqareeriPrint(exportResult(), counts, school.localDate(), status.textContent, 'تقرير التحقق من نقص البيانات', printStyles)) {
       status.textContent = 'اسمح بفتح نافذة التقرير في كروم.';
     }
   });

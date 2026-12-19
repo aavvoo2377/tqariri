@@ -346,8 +346,41 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     return { title, subject };
   }
 
+  // Collect explicit course fields from this lesson only. Ignore repeated lesson titles.
+  function planSubject(doc, title, initial) {
+    const names = new Map();
+    function add(value) {
+      const name = clean(value);
+      if (!name || normalText(name) === normalText(title || '') ||
+          /^(?:المادة غير متاحة|غير متاح|اختر|حدد|اسم المادة|اسم المقرر)(?:\s|$)/.test(name)) return;
+      names.set(normalText(name), name);
+    }
+    add(initial);
+    if (names.size) return initial;
+    for (const node of doc.querySelectorAll('[data-subject-name],[data-course-name],[name],[id],label,dt,th,strong,span,b,p,div')) {
+      if (node.closest('nav,template,script,style')) continue;
+      if (node.dataset.subjectName) add(node.dataset.subjectName);
+      if (node.dataset.courseName) add(node.dataset.courseName);
+      if ([node.name,node.id].some(id => /(?:^|[._])(?:course|subject)(?:name|title|displayname|namear)$/i.test(id))) add(valueOf(node));
+      if (node.matches('select[name],select[id]') && [node.name,node.id].some(id => /(?:^|[._])(?:subject|course)(?:id)?$/i.test(id))) {
+        if (node.selectedOptions[0]?.hasAttribute('selected') && node.value) add(valueOf(node));
+      }
+      if (node.childElementCount > 1 || !node.matches('label,dt,th,strong,span,b,p,div')) continue;
+      const text = node.textContent.trim();
+      const match = text.match(/^(?:اسم\s+)?(?:المادة(?: الدراسية)?|المقرر(?: الدراسي)?)\s*[:：]?\s*$/);
+      if (match) {
+        const target = node.control || node.nextElementSibling;
+        if (target && !target.matches('select') && !target.childElementCount) add(valueOf(target));
+      } else if (!node.childElementCount && /[:：]/.test(text)) {
+        add(text.match(/^(?:اسم\s+)?(?:المادة(?: الدراسية)?|المقرر(?: الدراسي)?)\s*[:：]\s*(.+)$/)?.[1]);
+      }
+    }
+    return names.size === 1 ? names.values().next().value : '';
+  }
+
   function readPlanFields(doc) {
-    const { title, subject } = readLessonNames(doc);
+    const { title, subject: initial } = readLessonNames(doc);
+    const subject = planSubject(doc, title, initial);
     const goals = new Set();
     const tasks = new Set();
     const add = (set, value) => { const text = clean(value); if (text) set.add(text); };
@@ -448,9 +481,16 @@ globalThis.TaqareeriWeeklyComponents = (() => {
 
   function goalLookup(doc) {
     const subjects = new Set();
+    const explicitSubjects = new Set();
     const goalSets = new Set();
+    for (const node of doc.querySelectorAll('input[name], input[id], select[name], select[id], [data-subject-id], [data-course-id]')) {
+      if (node.closest('nav,template')) continue;
+      const named = [node.name, node.id].some(id => /(?:^|[._])(?:subject|course)id$/i.test(id || ''));
+      const value = node.getAttribute('data-subject-id') || node.getAttribute('data-course-id') || (named ? node.value : '');
+      if (value && /^[\w+\/=.~-]{1,160}$/.test(value) && !/^0+$/.test(value)) explicitSubjects.add(value);
+    }
     for (const script of doc.querySelectorAll('script:not([src])')) {
-      for (const match of script.textContent.matchAll(/\bsubjectId\s*[:=]\s*(?:"([\w+\/=.~-]{1,160})"|'([\w+\/=.~-]{1,160})'|(\d{1,20})\b)/gi)) {
+      for (const match of script.textContent.matchAll(/\bsubjectId["']?\s*[:=]\s*(?:"([\w+\/=.~-]{1,160})"|'([\w+\/=.~-]{1,160})'|(\d{1,20})\b)/gi)) {
         subjects.add(match[1] ?? match[2] ?? match[3]);
       }
       for (const match of script.textContent.matchAll(/(?:\bgoalsIds\s*=(?!=)|["']goalsIds["']\s*:)\s*/gi)) {
@@ -461,12 +501,14 @@ globalThis.TaqareeriWeeklyComponents = (() => {
         }
       }
     }
-    return { subjectId: subjects.size === 1 ? [...subjects][0] : '',
+    const subjectId = subjects.size === 1 && (explicitSubjects.size !== 1 || explicitSubjects.has([...subjects][0]))
+      ? [...subjects][0] : explicitSubjects.size === 1 && (!subjects.size || subjects.has([...explicitSubjects][0]))
+        ? [...explicitSubjects][0] : '';
+    return { subjectId,
       goalIds: new Set(goalSets.size === 1 ? [...goalSets][0].split(',') : []) };
   }
 
-  async function catalogGoals(lookup, lessonId, cache, signal) {
-    if (!lookup?.subjectId || (!lessonId && !lookup.goalIds.size)) return [];
+  async function courseCatalog(lookup, cache, signal) {
     const cacheKey = lookup.subjectId;
     if (!cache.has(cacheKey)) {
       cache.set(cacheKey, (async () => {
@@ -482,8 +524,13 @@ globalThis.TaqareeriWeeklyComponents = (() => {
         } catch { return []; }
       })());
     }
+    return cache.get(cacheKey);
+  }
+
+  async function catalogGoals(lookup, lessonId, cache, signal) {
+    if (!lookup?.subjectId || (!lessonId && !lookup.goalIds.size)) return [];
     // The detail page's treeId identifies LessonId in this catalog. Catalog TreeId is a different field.
-    const catalog = await cache.get(cacheKey);
+    const catalog = await courseCatalog(lookup, cache, signal);
     const rows = lessonId ? catalog.filter(row => String(row?.LessonId ?? row?.lessonId ?? '') === String(lessonId)) : [];
     const result = new Set();
     const add = item => {
@@ -544,7 +591,8 @@ globalThis.TaqareeriWeeklyComponents = (() => {
             const item = readPlanFields(doc);
             if (!Object.keys(values).length && !item.title && !item.subject && !item.goals.length && !item.tasks.length) return null;
             fields.title ||= item.title;
-            fields.subject ||= item.subject;
+            if (normalText(fields.subject || '') === normalText(fields.title || '')) fields.subject = '';
+            if (item.subject && normalText(item.subject) !== normalText(fields.title || '')) fields.subject ||= item.subject;
             fields.goals = [...new Set([...fields.goals, ...item.goals])];
             fields.tasks = [...new Set([...fields.tasks, ...item.tasks])];
             return values;
@@ -569,7 +617,7 @@ globalThis.TaqareeriWeeklyComponents = (() => {
         if (subjectId) fields.goals = await catalogGoals({ ...lookup, subjectId }, lessonId, goalCatalog, signal);
       }
       if (!conflict) {
-        fields.subjectId = page?.goalLookup?.subjectId;
+        fields.subjectId = page?.goalLookup?.subjectId || calendarSubjectId;
         fields.lessonId = fromPage.TreeId ?? source.TreeId;
       }
       return page || Object.keys(counts).length || fields.title || fields.subject || fields.goals.length || fields.tasks.length
@@ -645,7 +693,7 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     }));
     signal.throwIfAborted();
     sources.pageFailures += links.length - next;
-    return { details: results, sources, subjectDetails };
+    return { details: results, sources, subjectDetails, ...(plan ? { goalCatalog } : {}) };
   }
   async function readMissingSubjectDetails(rows, signal, onProgress) {
     const jobs = new Map();
@@ -696,5 +744,5 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     return details;
   }
 
-  return Object.assign(read, { lessonIdentifiers, readMissingSubjectDetails });
+  return Object.assign(read, { lessonIdentifiers, readMissingSubjectDetails, courseCatalog });
 })();

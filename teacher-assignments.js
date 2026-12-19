@@ -63,15 +63,16 @@ globalThis.TaqareeriTeacherAssignments = (() => {
   const className = value => comparable(String(value ?? '').split(/\s+[-–—]\s+/).at(-1)).replace(/[^\p{L}\p{N}]/gu, '');
   const subjectKey = value => comparable(value).replace(/\s+/g, ' ').trim();
 
-  function fill(lessons, courses, currentWeek) {
+  function fill(lessons, courses, currentWeek, allowUniqueClassAssignment = false, validateCandidate) {
     for (const lesson of lessons) {
       const classroomId = String(lesson.classroomId ?? '');
       const name = className(lesson.classroom);
       const subjectId = String(lesson.subjectId ?? '');
-      if (!currentWeek && !subjectId) continue;
+      if (!currentWeek && !allowUniqueClassAssignment && !subjectId) continue;
       const matching = courses.flatMap(course => course.classrooms.filter(room => {
-        if (subjectId && room.subjectId && subjectId !== room.subjectId) return false;
-        if (!currentWeek && subjectId !== room.subjectId) return false;
+        if (subjectId && room.subjectId && subjectId !== room.subjectId &&
+            (!allowUniqueClassAssignment || (/^\d+$/.test(subjectId) && /^\d+$/.test(room.subjectId)))) return false;
+        if (!currentWeek && !allowUniqueClassAssignment && subjectId !== room.subjectId) return false;
         if (classroomId && room.classroomId) return classroomId === room.classroomId;
         return name && name === className(room.name);
       }).map(room => ({ ...room, subject: course.subject })));
@@ -80,14 +81,18 @@ globalThis.TaqareeriTeacherAssignments = (() => {
       const candidates = exactSubject.length ? exactSubject : exactRoom.length ? exactRoom : matching;
       const courseNames = new Map(candidates.map(room => [subjectKey(room.subject), room.subject]));
       const roomIds = new Set(candidates.map(room => room.classroomId).filter(Boolean));
-      if (courseNames.size === 1 && roomIds.size <= 1) lesson.subject = courseNames.values().next().value;
+      if (courseNames.size === 1 && roomIds.size <= 1) {
+        const subject = courseNames.values().next().value;
+        if (!validateCandidate || validateCandidate(lesson, subject, exactSubject.length > 0)) lesson.subject = subject;
+      }
     }
   }
 
-  async function completeSchedules(rows, teachers, schoolId, currentWeek, signal, progress) {
+  async function completeSchedules(rows, teachers, schoolId, currentWeek, signal, progress,
+    { allowUniqueClassAssignment = false, validateCandidate } = {}) {
     const tasks = rows.flatMap((row, index) => {
       const lessons = row.days.flatMap(day => day.error ? [] : day.periods
-        .filter(lesson => lesson && !lesson.subject && (lesson.classroom || lesson.classroomId) && (currentWeek || lesson.subjectId)));
+        .filter(lesson => lesson && !lesson.subject && (lesson.classroom || lesson.classroomId) && (currentWeek || allowUniqueClassAssignment || lesson.subjectId)));
       const teacherId = lessons.length ? scopedTeacherId(teachers[index], schoolId) : null;
       return teacherId ? [{ teacherId, lessons }] : [];
     });
@@ -97,7 +102,7 @@ globalThis.TaqareeriTeacherAssignments = (() => {
       while (next < tasks.length) {
         signal.throwIfAborted();
         const { teacherId, lessons } = tasks[next++];
-        try { fill(lessons, await read(teacherId, schoolId, signal), currentWeek); }
+        try { fill(lessons, await read(teacherId, schoolId, signal), currentWeek, allowUniqueClassAssignment, validateCandidate); }
         catch { signal.throwIfAborted(); }
         progress(++done, tasks.length);
       }
