@@ -25,6 +25,23 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
   const unknown = '—';
   const regularLesson = lesson => lesson && !/^(?:الراحة|راحة|الفسحة|فسحة|الاستراحة|استراحة)$/.test(clean(lesson.subject));
   const ratio = (count, total) => total ? `${Math.round(100 * count / total)}%` : unknown;
+  const attendanceStyles = `
+    .attendance-options { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; margin-block: 12px; padding: 12px 16px;
+      background: #fff; border: 1px solid #d4e5df; border-radius: 12px; }
+    .attendance-brand { display: flex; align-items: center; gap: 14px; flex: 1 1 350px; }
+    .attendance-brand img { width: 90px; height: 60px; object-fit: contain; }
+    .attendance-brand label { flex: 1; display: grid; gap: 4px; }
+    .attendance-options input, .attendance-options select { min-width: 0; padding: 7px 9px; }
+    .attendance-options select { border: 1px solid #c9d8d5; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
+    .attendance-table :is(th, td) { vertical-align: middle; text-align: center; }
+    .attendance-table :is(th, td):nth-child(2) { text-align: start; }
+    .attendance-table tbody tr.attendance-recorded > td { background: #d9f2e5; color: #155038; print-color-adjust: exact; }
+    .attendance-table tbody tr.attendance-unrecorded > td { background: #fbe2db; color: #802c19; print-color-adjust: exact; }
+    .attendance-table tbody tr.attendance-unknown > td { background: #f4f5f5; color: #4b5f60; print-color-adjust: exact; }
+    .attendance-table tbody td:last-child { font-weight: 650; }
+    .attendance-print-brand { text-align: center; font-weight: 700; font-size: 12pt; margin-bottom: 5pt; break-after: avoid; }
+    .attendance-print-brand img { display: block; width: 26mm; height: 18mm; object-fit: contain; margin: 0 auto 3pt; }
+  `;
   const dashboardStyles = `
     .dashboard-summary { margin-block-end: 6px; color: #173b40; }
     .dashboard-context { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-block-end: 10px; }
@@ -215,6 +232,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       #school-service-sheets :is(.sheet-settings-grid, [data-sheet-details]) { grid-template-columns: minmax(0, 1fr); }
     }
     .school-service .metric { color: #154e45; background: #e7f4ee; border: 1px solid #cde3d8; }
+    ${attendanceStyles}
     ${engagementTableStyles}
     #school-service-engagement .engagement-class + .engagement-class { margin-top: 14px; }
     #school-service-engagement .engagement-class-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; padding: 8px 12px; background: #e4f0eb; color: #17483f; }
@@ -279,15 +297,31 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     return value === true ? 'تم الرصد' : value === false ? 'لم يُرصد' : 'غير متحقق';
   }
 
+  function attendanceMetrics(rows) {
+    const positive = rows.filter(row => row[3] === 'تم الرصد').length;
+    const negative = rows.filter(row => row[3] === 'لم يُرصد').length;
+    return [['الحصص المنتهية المقروءة', rows.length], ['تم الرصد', positive], ['لم يُرصد', negative],
+      ['غير متحقق', rows.length - positive - negative]];
+  }
+
+  const attendanceRowClass = state => state === 'تم الرصد' ? 'attendance-recorded'
+    : state === 'لم يُرصد' ? 'attendance-unrecorded' : 'attendance-unknown';
+
+  function filterAttendance(rows, selection, classroom = '') {
+    if (classroom) rows = rows.filter(row => row[2] === classroom);
+    if (selection === 'recorded') return rows.filter(row => row[3] === 'تم الرصد');
+    if (selection === 'unrecorded') return rows.filter(row => row[3] === 'لم يُرصد');
+    return rows;
+  }
+
   async function attendance(date, signal, progress) {
     const schedules = await daySchedules(date, signal, progress);
     const now = schoolTime();
     const rows = schedules.rows.flatMap(row => endedLessons(row, date, now).map(({ slot, lesson }) =>
       [row.name, school.ordinals[slot], lesson.classroom || unknown, attendanceStatus(lesson.attendance)]));
-    const positive = rows.filter(row => row[3] === 'تم الرصد').length;
-    const negative = rows.filter(row => row[3] === 'لم يُرصد').length;
-    return { rows, metrics: [['الحصص المنتهية المقروءة', rows.length], ['تم الرصد', positive], ['لم يُرصد', negative],
-      ['غير متحقق', rows.length - positive - negative]], note: schedules.incomplete ? 'تغطية الجداول غير مكتملة.' : '' };
+    const names = new Set(schedules.rows.map(row => row.schoolName).filter(Boolean));
+    return { rows, schoolName: schedules.schoolName || (names.size === 1 ? names.values().next().value : ''),
+      metrics: attendanceMetrics(rows), note: schedules.incomplete ? 'تغطية الجداول غير مكتملة.' : '' };
   }
 
   async function teacherLogins(from, signal, progress) {
@@ -811,6 +845,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
   const dialogs = new Map();
   function createDialog(key) {
     const config = reports[key];
+    const isAttendance = key === 'attendance';
     const isSheet = key === 'sheets';
     const isDashboard = key === 'school-daily';
     const isEngagement = key === 'engagement';
@@ -828,6 +863,16 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
           ${isDashboard ? '<label>اسم المدرسة <input data-dashboard-school maxlength="150" placeholder="اكتب اسم المدرسة عند الحاجة"></label>' : ''}
           ${isEngagement ? '<button type="button" data-engagement-excel disabled>تنزيل Excel</button>' : ''}
         </div>
+        ${isAttendance ? `<div class="attendance-options">
+          <div class="attendance-brand">
+            <img src="${chrome.runtime.getURL('icons/ministry-of-education.png')}" alt="شعار وزارة التعليم">
+            <label>اسم المدرسة <input data-attendance-school maxlength="250" placeholder="اسم المدرسة"></label>
+          </div>
+          <label>الفصل <select data-attendance-class disabled><option value="">جميع الفصول</option></select></label>
+          <label>عرض وطباعة <select data-attendance-filter disabled>
+            <option value="all">كل الحصص</option><option value="recorded">تم الرصد فقط</option><option value="unrecorded">لم يُرصد فقط</option>
+          </select></label>
+        </div>` : ''}
         ${isEngagement ? `<div class="toolbar" data-engagement-options hidden>
           <label>الفصل <select data-engagement-class></select></label>
           <label>بحث باسم الطالب <input type="search" data-engagement-search placeholder="اكتب الاسم أو جزءًا منه"></label>
@@ -881,6 +926,11 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     let sheetScope;
     let engagementScope;
     let dashboardScope;
+    let attendanceScope;
+    if (isAttendance) {
+      attendanceScope = school.selectedSchoolId();
+      get('attendance-school').value = school.currentSchoolName(attendanceScope) || '';
+    }
     if (isDashboard) get('dashboard-school').addEventListener('input', event => {
       if (!data) return;
       data.schoolName = event.target.value.trim();
@@ -976,18 +1026,33 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       }
       metrics.hidden = !metrics.childElementCount;
     }
-    function draw(columns, rows) {
-      drawMetrics(data.metrics ?? []);
+    function draw(columns, rows, values = data.metrics ?? []) {
+      drawMetrics(values);
       const table = document.createElement('table');
       {
         addRow(table.createTHead(), ['م', ...columns], true);
         const body = table.createTBody();
-        rows.forEach((row, index) => addRow(body, [index + 1, ...row], false));
+        if (isAttendance) table.className = 'attendance-table';
+        rows.forEach((row, index) => {
+          const line = addRow(body, [index + 1, ...row], false);
+          if (isAttendance) line.className = attendanceRowClass(row[3]);
+        });
       }
       result.replaceChildren(table);
       result.hidden = !rows.length;
       print.disabled = !rows.length && key !== 'school-daily';
     }
+    function drawAttendance() {
+      if (!data) return;
+      const rows = filterAttendance(data.rows, get('attendance-filter').value, get('attendance-class').value);
+      draw(config.columns, rows, attendanceMetrics(rows));
+      status.textContent = [data.note, rows.length ? '' : 'لا توجد حصص مطابقة للتحديد.'].filter(Boolean).join(' · ');
+    }
+    if (isAttendance) {
+      get('attendance-filter').addEventListener('change', drawAttendance);
+      get('attendance-class').addEventListener('change', drawAttendance);
+    }
+
     function matchingEngagementGroups() {
       const selected = get('engagement-class').value;
       const groups = selected ? data.groups.filter(group => group.classroom === selected) : data.groups;
@@ -1135,6 +1200,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       metrics.hidden = true;
       if (result) result.hidden = true;
       if (isSheet) get('sheet-options').hidden = true;
+      if (isAttendance) get('attendance-filter').disabled = get('attendance-class').disabled = true;
       if (isEngagement) {
         get('engagement-options').hidden = true;
         get('engagement-excel').disabled = true;
@@ -1190,12 +1256,31 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
           get('engagement-options').hidden = !data.groups.length;
           refreshEngagementStudents();
         } else {
-          if (key === 'attendance') data = await attendance(reportDate, signal, progress);
-          if (key === 'teacher-login') data = await teacherLogins(date.value, signal, progress);
-          signal.throwIfAborted();
-          draw(config.columns, data.rows);
+          if (isAttendance) {
+            const scope = school.selectedSchoolId();
+            data = await attendance(reportDate, signal, progress);
+            signal.throwIfAborted();
+            if (school.selectedSchoolId() !== scope) throw Error('تغيّرت المدرسة أثناء جلب التقرير.');
+            const schoolField = get('attendance-school');
+            const name = data.schoolName || school.currentSchoolName(scope);
+            if (attendanceScope !== scope || !schoolField.value.trim() || name) schoolField.value = name || '';
+            attendanceScope = scope;
+            const classField = get('attendance-class');
+            const selected = classField.value;
+            const classes = [...new Set(data.rows.map(row => row[2]).filter(Boolean))]
+              .sort((a, b) => a === unknown ? 1 : b === unknown ? -1 : a.localeCompare(b, 'ar', { numeric: true }));
+            classField.replaceChildren(new Option('جميع الفصول', ''), ...classes.map(name =>
+              new Option(name === unknown ? 'فصل غير محدد' : name, name)));
+            if (classes.includes(selected)) classField.value = selected;
+            get('attendance-filter').disabled = classField.disabled = false;
+            drawAttendance();
+          } else {
+            if (key === 'teacher-login') data = await teacherLogins(date.value, signal, progress);
+            signal.throwIfAborted();
+            draw(config.columns, data.rows);
+          }
         }
-        status.textContent = isEngagement && print.disabled ? 'لا توجد سجلات لعرضها.' : data.note || (print.disabled ? 'لا توجد سجلات لعرضها.' : '');
+        if (!isAttendance) status.textContent = isEngagement && print.disabled ? 'لا توجد سجلات لعرضها.' : data.note || (print.disabled ? 'لا توجد سجلات لعرضها.' : '');
       } catch (error) {
         status.textContent = signal.aborted ? 'توقّف جلب البيانات.' : error.message || 'تعذّر جلب التقرير.';
       } finally {
@@ -1348,11 +1433,28 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
         globalThis.TaqareeriReportWorkbook.downloadTables(title, null, metadata, [sheet]);
         return;
       }
+      if (isAttendance) metadata.push(['المدرسة', get('attendance-school').value.trim()],
+        ['الفصل', get('attendance-class').selectedOptions[0]?.textContent],
+        ['حالة الرصد', get('attendance-filter').selectedOptions[0]?.textContent]);
       if (isSheet) metadata.push(['المدرسة', get('sheet-school').value.trim()], ['الفصل', data.classroom],
         ['الفصل الدراسي', get('sheet-term').value.trim()], ['العام الدراسي', get('sheet-year').value.trim()],
         ['المادة', get('sheet-subject').value.trim()], ['المعلّم', get('sheet-teacher').value.trim()]);
       globalThis.TaqareeriReportWorkbook.downloadTables(title, result, metadata);
     }, status);
+
+    async function prepareAttendance(copy) {
+      const doc = copy.ownerDocument;
+      const brand = doc.createElement('div');
+      brand.className = 'attendance-print-brand';
+      const logo = doc.createElement('img');
+      logo.src = chrome.runtime.getURL('icons/ministry-of-education.png');
+      logo.alt = 'شعار وزارة التعليم';
+      brand.append(logo);
+      const name = get('attendance-school').value.trim();
+      if (name) brand.append(doc.createTextNode(name));
+      doc.querySelector('body > h1').before(brand);
+      await logo.decode().catch(() => logo.remove());
+    }
 
     function printEngagement() {
       const orientation = get('engagement-orientation').value === 'landscape' ? 'landscape' : 'portrait';
@@ -1407,11 +1509,11 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
       const orientation = isSheet && get('sheet-orientation').value === 'portrait' ? 'portrait' : 'landscape';
       const title = data.periodExam && get('exam-title').value.trim() || data.title || config.title;
       const printDate = isSheet ? school.localDate() : reportDate;
-      const styles = isDashboard ? dashboardPrintStyles : isSheet
+      const styles = isAttendance ? attendanceStyles : isDashboard ? dashboardPrintStyles : isSheet
         ? studentSheetStyles + sheetPrintStyles + `@page { size: A4 ${orientation}; margin: 8mm; }`
           + (orientation === 'landscape' ? landscapeSheetGrid : portraitSheetPage) : '';
       if (!globalThis.TaqareeriPrint(content, counts, printDate, isSheet ? '' : data.note, title, styles,
-        isSheet ? copy => prepareSheets(copy, orientation, printDate) : undefined)) {
+        isAttendance ? prepareAttendance : isSheet ? copy => prepareSheets(copy, orientation, printDate) : undefined)) {
         status.textContent = 'اسمح بفتح نافذة الطباعة في Chrome.';
       }
     });
