@@ -343,6 +343,29 @@ globalThis.TaqareeriSchool = (() => {
       || breakLabel(period?.calendarSubject) || breakLabel(period?.classroom));
   }
 
+  function unavailableOn(text, date) {
+    if (!text || !text.includes('متوفر')) return false;
+    const value = normalize(text).replace(/[\u200e\u200f\u061c]/g, '');
+    const range = /تم تحديد المعلم غير متوفر من (\d{1,4})\s*[/-]\s*(\d{1,2})\s*[/-]\s*(\d{1,4})\s*(?:هـ?\s*)?الي (\d{1,4})\s*[/-]\s*(\d{1,2})\s*[/-]\s*(\d{1,4})(?!\d)/g;
+    function number(a, m, b) {
+      const [year, day] = a.length === 4 ? [+a, +b] : [+b, +a];
+      return +m >= 1 && +m <= 12 && day >= 1 && day <= 31 ? year * 10000 + Number(m) * 100 + day : 0;
+    }
+    for (const [,a,b,c,x,y,z] of value.matchAll(range)) {
+      const first = number(a,b,c), last = number(x,y,z);
+      if (!first || !last || last < first || Math.floor(first/1000000) !== Math.floor(last/1000000)) continue;
+      let target = Number(date.replaceAll('-', ''));
+      if (first >= 14000000 && first < 15000000) {
+        const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
+          year:'numeric', month:'numeric', day:'numeric', timeZone:'UTC'
+        }).formatToParts(new Date(date+'T12:00Z'));
+        target = number(...['year','month','day'].map(k => parts.find(p => p.type === k).value));
+      }
+      if (first <= target && target <= last) return true;
+    }
+    return false;
+  }
+
   function explicitEmptyDay(line) {
     const text = normalize(line);
     return /^لا\s*(?:يوجد|توجد)\s+(?:اي\s+)?(?:حصص(?: دراسية)?|دروس|جدول(?: حصص| دراسي)?)(?:\s+(?:مسندة|مجدولة|للمعلم|لهذا اليوم|في هذا اليوم|لهذا التاريخ|في هذا التاريخ|اليوم))*\s*[.!؟]?$/.test(text)
@@ -604,12 +627,13 @@ globalThis.TaqareeriSchool = (() => {
     const weekWithoutAssignments = !hasPeriods && explicitEmptyWeek(lines)
       && weekNumber(displayedWeek || shownDate || observedDate) === weekNumber(date);
     const dated = exactDate || (targetWeek && activeDay && !dateSignals.length) || weekWithoutAssignments;
-    const empty = !hasPeriods && (weekWithoutAssignments || lines.some(explicitEmptyDay)
+    const coveredAbsence = !hasPeriods && unavailableOn(shown, date);
+    const empty = !hasPeriods && (coveredAbsence || weekWithoutAssignments || lines.some(explicitEmptyDay)
       || (recognized > 1 && new Set([...explicitlyUnassigned, ...breakSlots]).size === recognized))
       && !(doc.defaultView && [...doc.querySelectorAll('[aria-busy="true"], [role="progressbar"], .spinner-border, .spinner-grow')]
         .some(node => node.getClientRects().length && doc.defaultView.getComputedStyle(node).visibility === 'visible'));
     const selectedDate = selected.length === 1 ? selected[0] : '';
-    return { dated, exactDate, shownDate, selectedDate, displayedWeek, activeDay, periods, starts, recognized, empty, weekWithoutAssignments,
+    return { coveredAbsence, dated, exactDate, shownDate, selectedDate, displayedWeek, activeDay, periods, starts, recognized, empty, weekWithoutAssignments,
       periodCount, nativePeriodCount: periodCount, breakSlots: [...breakSlots], signature: JSON.stringify(periods) };
   }
 
@@ -953,7 +977,12 @@ globalThis.TaqareeriSchool = (() => {
       const data = withRoll ? JSON.parse((await response.text()).replace(/("(?:DateTicks|Id|ClassRoomId|SubjectId)"\s*:\s*)(\d{16,})(?=\s*[,}])/g,'$1"$2"')) : await response.json();
       const selected = typeof data?.CurrentSelectedDateString === 'string' ? calendarDate(data.CurrentSelectedDateString, date) : '';
       if (selected !== date || data.CurrentDayIndex !== day || !Array.isArray(data.TimeTable) || data.TimeTable.length > 24) return null;
-      if (!data.TimeTable.length) return { name: teacher.name, periods: [], empty: true, error: '' };
+      if (!data.TimeTable.length) {
+        const html = data.html ?? data.Html ?? data.data ?? data.Data;
+        const coveredAbsence = typeof html === 'string' && html.includes('متوفر')
+          && unavailableOn(html.replace(/<[^>]*>/g, ' ').replaceAll('&nbsp;', ' '), date);
+        return { name: teacher.name, periods: [], empty: true, coveredAbsence, error: '' };
+      }
       const conflicts = (expected, actual) => /^\d+$/.test(expected)
         && /^\d+$/.test(String(actual ?? '')) && expected !== String(actual);
       if (data.TimeTable.some(row => conflicts(scope.school, row?.SchoolId) || conflicts(scope.id, row?.TeacherId))) return null;
@@ -989,6 +1018,8 @@ globalThis.TaqareeriSchool = (() => {
           if (!lesson) return;
           lesson.startMinutes=result.starts.get(index+1)??startMinutes(table.find(r=>Number(r.slot)===index+1)?.start);
           const matches=data.TimeTable.filter(row=>Number(row.SlotNumber)===index+1);
+          const rooms=new Set(matches.map(r=>String(r.ClassRoomId)));
+          if(rooms.size===1&&/^[1-9]\d*$/.test(String(matches[0]?.ClassRoomId)))lesson.rollRoomId=String(matches[0].ClassRoomId);
           if(matches.length!==1)return;
           const {Id,ClassRoomId,SubjectId,DateTicks,LectureClassIdEnc}=matches[0];
           if([Id,ClassRoomId,SubjectId,DateTicks].every(v=>v && String(v)!=='0'))
@@ -1189,7 +1220,7 @@ globalThis.TaqareeriSchool = (() => {
         const snapshot = scheduleSnapshot(live, date, nativeDay?.date || native?.date, includeSubjects);
         // Keep visible, dated lessons even when the calendar table has no entries.
         if (confirmedEmpty && (!snapshot.exactDate || !snapshot.periods.some(Boolean))) {
-          return { periods: [], empty: true };
+          return { periods: [], empty: true, coveredAbsence: snapshot.coveredAbsence };
         }
         const confirmedDay = confirmedAction && snapshot.activeDay && !snapshot.exactDate
           && dayRequestedAt !== null && nativeDay.id > beforeDayRequest
@@ -1269,14 +1300,15 @@ globalThis.TaqareeriSchool = (() => {
           name: teacher.name,
           periods: [],
           error: snapshot?.dated ? 'لم تكتمل قراءة حصص هذا اليوم' : 'لم يظهر التاريخ المطلوب في الجدول',
+          coveredAbsence: Boolean(snapshot?.dated && snapshot.coveredAbsence),
           scheduleMissing: Boolean(snapshot?.dated && !snapshot.periods.some(Boolean)),
           dateUnconfirmed: !snapshot?.dated,
         };
       }
       confirmedCalendarDates.set(iframe, date);
-      return { name: teacher.name, periods: result.periods, links: result.links, componentIds: result.componentIds, schoolName: result.schoolName, empty: result.empty,
+      return { name: teacher.name, periods: result.periods, links: result.links, componentIds: result.componentIds, schoolName: result.schoolName, empty: result.empty, coveredAbsence: result.coveredAbsence,
         periodCount: result.periodCount, nativePeriodCount: result.nativePeriodCount, breakSlots: result.breakSlots,
-        weekWithoutAssignments: result.empty && result.weekWithoutAssignments, error: '' };
+        weekWithoutAssignments: result.empty && !result.coveredAbsence && result.weekWithoutAssignments, error: '' };
     } catch (error) {
       if (signal.aborted) throw error;
       return { name: teacher.name, periods: [], error: error.message };
@@ -1333,8 +1365,7 @@ globalThis.TaqareeriSchool = (() => {
       if (!scope) return;
       const result = await readCalendarDay(teacher, scope, date, signal);
       if (result?.empty && lookupAbsences) {
-        const covered = await lookupAbsences(teacher, [date]);
-        if (covered.has(date)) {
+        if (result.coveredAbsence || (await lookupAbsences(teacher, [date])).has(date)) {
           rows[index] = { ...result, coveredAbsence: true };
           onRow(rows[index], index);
         }
@@ -1445,7 +1476,8 @@ globalThis.TaqareeriSchool = (() => {
           const result = await readCalendarDay(teacher, scope, dates[day], signal);
           if (result === undefined) break;
           if (!result) continue;
-          if (result.empty) emptyDays.set(day, result);
+          if (lookupAbsences && result.coveredAbsence) publish(rows[index], index, day, result);
+          else if (result.empty) emptyDays.set(day, result);
           else {
             if (requirePreparation && result.periods.some((lesson, slot) => lesson && (lesson.state === 'scheduled'
                 || lesson.state !== 'unprepared' && lesson.subject !== 'نشاط' && !result.links[slot]))) continue;

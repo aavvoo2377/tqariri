@@ -53,7 +53,9 @@ globalThis.TaqareeriPresence = (() => {
     const url=new URL(action,location.origin);
     check(url.origin===location.origin&&/^\/SchoolSchedule\/AttendStudents\/(Save|Update)AttendStudents?\/?$/i.test(url.pathname),'رابط حفظ غير مطابق.');
     const body=update?new URLSearchParams():new URLSearchParams(new FormData(form));
-    if(update)for(const f of form.querySelectorAll(':scope > input[type=hidden][name]'))body.append(f.name,f.value);
+    if(update)for(const f of form.querySelectorAll('input[type=hidden][name]:not(:disabled)')){
+      if(!/^(?:List|Attend)\[/i.test(f.name)&&!f.closest('tr.attend-row'))body.append(f.name,f.value);
+    }
     let n=0;
     for(const [id,item] of wanted){
       const s=students.get(id);
@@ -96,25 +98,100 @@ globalThis.TaqareeriPresence = (() => {
     const layout=globalThis.TaqareeriInsightPrint,settings=report?layout.options(p.body):null;
     if(settings)p.body.insertBefore(settings.element,status);
     let list=[],note='',direct=false;
+    let allClasses,coverageBox;
+    if(copy){
+      dialog.classList.add('roll-copy');
+      const style=el('style',`
+        dialog.roll-copy[open]{display:flex;flex-direction:column;max-height:95dvh;overflow:hidden}
+        .roll-copy>header{flex:none;padding-block:10px}
+        .roll-copy .body{background:#f4f8f7;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px 18px 26px}
+        .roll-copy .rc-scope{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:9px;background:#def3ef;color:#095b53;cursor:pointer;font-weight:bold}
+        .roll-copy .rc-scope input{width:18px;height:18px;accent-color:#087669}
+        .roll-copy .rc-line,.roll-copy .rc-tools,.roll-copy .rc-slot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+        .roll-copy .rc-line{justify-content:space-between;margin:0 0 12px}
+        .roll-copy .rc-box,.roll-copy .body>.toolbar{background:white;border:1px solid #d2e4df;border-radius:14px;padding:16px;margin:0 0 12px}
+        .roll-copy .body>.toolbar{align-items:end;gap:12px}
+        .roll-copy .body>.toolbar label,.roll-copy .rc-tools>label{display:grid;gap:6px;flex:1;min-width:145px;font-weight:600;font-size:14px}
+        .roll-copy .body>.toolbar :is(select,input),.roll-copy .rc-tools input{width:100%;box-sizing:border-box;height:42px}
+        .roll-copy .rc-tools>label{flex:2;min-width:min(260px,100%)}
+        .roll-copy .rc-tools{align-items:end}
+        dialog.roll-copy .admin-results{padding:0 2px 6px;max-height:none;overflow:visible;container-type:inline-size}
+        .roll-copy .rc-tools+.rc-tools{margin-top:10px}
+        dialog.roll-copy .admin-results button{padding:9px 15px}
+        .roll-copy .rc-tag{background:#e1f4ed;color:#0b6253;border-radius:8px;padding:5px 10px;font-size:14px}
+        .roll-copy .rc-warn{background:#fff3d9;color:#844509;border-radius:8px;padding:7px 11px;margin-block:6px}
+        .roll-copy .rc-slot{cursor:pointer;border:1px solid #d3e4e0;border-radius:10px;padding:10px;flex-wrap:nowrap}
+        .roll-copy .rc-slot:has(:checked){border-color:#098173;background:#effbf7}
+        .roll-copy .rc-slot:has(:disabled){cursor:default}
+        .roll-copy .rc-slot input{accent-color:#087669;width:18px;height:18px;flex:none}
+        .roll-copy .rc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:8px}
+        .roll-copy .rc-grid .rc-slot{min-width:0;overflow-wrap:anywhere;gap:6px;padding:9px}
+        .roll-copy .rc-grid .rc-slot strong{font-size:14px;white-space:normal}
+        .roll-copy .rc-grid .rc-source{background:#e9f1ff;border-color:#86a9de;color:#194782;cursor:default}
+        .roll-copy .rc-source small{font-weight:700;color:#194782}
+        @container (min-width:1100px){
+          .roll-copy .rc-grid:has(>:nth-child(7)):not(:has(>:nth-child(8))){grid-template-columns:repeat(7,minmax(0,1fr))}
+        }
+        @container (min-width:760px) and (max-width:1099px){
+          .roll-copy .rc-grid:has(>:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
+        }
+        .roll-copy .rc-slot small{display:block;line-height:1.7;color:#486368;white-space:normal}
+        .roll-copy .rc-slot small.rc-old{color:#9a4d09}
+        .roll-copy details{margin-top:10px}
+        .roll-copy summary{cursor:pointer;color:#10645e}
+        .roll-copy .rc-box table{margin-block:12px;min-width:0;table-layout:fixed}
+        .roll-copy .rc-box :is(td,th){text-align:center;overflow-wrap:anywhere}
+        @container (max-width:540px){
+          .roll-copy .rc-box :is(td,th){padding:5px 3px;font-size:12px}
+        }
+        .roll-copy .rc-box h3{margin:0;font-size:17px}
+      `);
+      const intro=el('div',null,{class:'rc-line'});
+      const scopeLabel=el('label',null,{class:'rc-scope'});
+      allClasses=el('input',null,{type:'checkbox'});
+      scopeLabel.append(allClasses,'تعميم على كل الفصول');
+      allClasses.onchange=()=>{
+        if(!room.options.length)return;
+        const previous=period.value;
+        room.selectedIndex=allClasses.checked?0:1;
+        room.onchange();
+        if([...period.options].some(o=>o.value===previous))period.value=previous;
+      };
+      intro.append(el('strong','١  اختيار المصدر   ←   ٢  تحديد الحصص   ←   ٣  المراجعة والاعتماد'),scopeLabel);
+      p.body.insertBefore(intro,controls);dialog.append(style);
+      coverageBox=el('details',null,{class:'rc-warn'});
+      coverageBox.style.cssText='margin-bottom:12px';
+    }
     function clear(){
       results.replaceChildren();status.textContent='';
     }
     function reset(){
+      if(coverageBox){coverageBox.remove();coverageBox.open=false;coverageBox.replaceChildren();}
       clear();list=[];note='';direct=false;room.replaceChildren();period?.replaceChildren();
     }
     from.onchange=until.onchange=reset;
     function filtered(){return list.filter(l=>l.roll.classRoomId===room.value);}
     room.onchange=event=>{
       clear();
+      if(copy)allClasses.checked=room.value==='all';
       if(period){
         period.replaceChildren();
-        for(const l of filtered())if(!copy||l.attendance===true)option(period,'الحصة '+l.roll.lectureId+' · '+(l.subject||l.teacher),l.roll.lectureId);
-        if(!period.value)status.textContent='لا توجد حصة مرصودة مؤكدة لهذا الفصل.';
+        if(copy){
+          option(period,'اختر حصة المصدر','');
+          const scoped=room.value==='all'?list:filtered();
+          for(const id of [...new Set(list.map(l=>l.roll.lectureId))].sort((a,b)=>a-b)){
+            const recorded=scoped.filter(l=>l.roll.lectureId===id&&l.attendance===true);
+            const label=room.value==='all'?'مرصودة في '+recorded.length+' فصل':recorded.length?recorded[0].subject||recorded[0].teacher:'التحقق من جدول الفصل';
+            option(period,'الحصة '+id+' · '+label,id);
+          }
+          period.value='';
+        }else for(const l of filtered())option(period,'الحصة '+l.roll.lectureId+' · '+(l.subject||l.teacher),l.roll.lectureId);
       }
       if(event&&report&&room.value){p.run(direct?readClassDates:showReport);return;}
-      if(room.value)status.textContent ||= report?note:'اختر الحصة ثم اضغط عرض الكشف. '+note;
+      if(copy&&room.value==='all'){status.textContent='اختر حصة المصدر ثم اضغط عرض الكشف. يُستخدم كشف كل فصل لطلابه فقط.';return;}
+      if(room.value)status.textContent ||= report?note:'اختر الحصة ثم اضغط عرض الكشف. '+(copy?'':note);
     };
-    if(period)period.onchange=clear;
+    if(period)period.onchange=()=>{clear();if(copy)status.textContent='اضغط عرض الكشف لتحديد الحصص المستهدفة.';};
     async function classrooms(signal){
       const page=await responseData('/SchoolStructure/ClassRooms?'+new URLSearchParams({schoolId:scope}),signal);
       const stages=new Set([...asDoc(page.html).querySelectorAll('#SelectedStageId option')].map(o=>o.value).filter(v=>/^[1-9]\d*$/.test(v)));
@@ -133,14 +210,29 @@ globalThis.TaqareeriPresence = (() => {
       }
       return rooms;
     }
-    async function classDay(date,signal){
+    async function classRow(date,signal,id,adjustment=0){
       const sunday=d=>school.shiftDate(d,-school.weekday(d));
-      const week=Math.round((Date.parse(sunday(date))-Date.parse(sunday(today)))/604800000);
-      const query=new URLSearchParams({SchoolId:scope,classRoomId:room.value,week,ScheduleDate:sunday(date).replaceAll('-','/')});
+      const week=Math.round((Date.parse(sunday(date))-Date.parse(sunday(today)))/604800000)+adjustment;
+      const query=new URLSearchParams({SchoolId:scope,classRoomId:id,week,ScheduleDate:sunday(date).replaceAll('-','/')});
       const data=await responseData('/SchoolSchedule/Schedule/GetClassRoomSchedule?'+query,signal,true);
       const table=asDoc(data.html).querySelector('table.schedule-table,table');
       const rows=[...table.rows].filter(r=>clean(r.cells[0]?.textContent).includes(school.weekdays[school.weekday(date)]));
       check(rows.length===1,'لم يتأكد يوم الدراسة.');
+      const offsets=new Set();
+      for(const anchor of rows[0].querySelectorAll('a[href*="/AttendStudents/" i]')){
+        const ticks=[...new URL(anchor.getAttribute('href'),location.origin).searchParams].find(([key])=>key.toLowerCase()==='dateattend')?.[1];
+        if(!/^\d{18}$/.test(ticks))continue;
+        const ms=Number(BigInt(ticks)-621355968000000000n)/10000-Date.parse(date);
+        offsets.add(Math.round(ms/86400000)/7);
+      }
+      if(!adjustment&&offsets.size===1){
+        const [delta]=offsets;
+        if(Number.isInteger(delta)&&delta&&Math.abs(delta)<=52)return classRow(date,signal,id,-delta);
+      }
+      return rows[0];
+    }
+    async function classDay(date,signal){
+      const rows=[await classRow(date,signal,room.value)];
       const lessons=[];
       for(const c of [...rows[0].cells].slice(1)){
         const text=clean(c.textContent);
@@ -161,7 +253,10 @@ globalThis.TaqareeriPresence = (() => {
       return lessons;
     }
     function validTicks(value,date){
-      return /^\d{17,19}$/.test(value)&&Math.abs(Number(BigInt(value)-621355968000000000n)/10000-Date.parse(date))<43200000;
+      if(!/^\d{17,19}$/.test(value))return false;
+      // School dates use Riyadh time. Midnight UTC and midnight Riyadh can denote the same day.
+      const elapsed=Number(BigInt(value)-621355968000000000n)/10000+3*3600000-Date.parse(date);
+      return elapsed>=0&&elapsed<86400000;
     }
     async function readClassDates(signal,update){
       list=[];note='';
@@ -179,6 +274,137 @@ globalThis.TaqareeriPresence = (() => {
         return;
       }
       await showReport(signal,update);
+    }
+    // The dated classroom schedule is authoritative for the attendance link.
+    // Never derive a period from the position of a cell (breaks and gaps vary).
+    function classLinks(row,date){
+      const links=new Map();
+      const normalizeTitle=s=>clean(s).replace(/^الحصة\s*/,'').replace(/[أإآ]/g,'ا');
+      const headings=[...row.closest('table').rows].find(r=>r.cells.length===row.cells.length&&
+        [...r.cells].filter(c=>school.ordinals?.some(n=>normalizeTitle(n)===normalizeTitle(c.textContent))).length>=2);
+      let position=0;
+      for(const cell of row.cells){
+        if(!cell.cellIndex||/\(راحة\)/.test(clean(cell.textContent)))continue;
+        if(clean(cell.textContent)||cell.querySelector('a[href*="AttendStudents" i]'))position++;
+        const title=normalizeTitle(headings?.cells[cell.cellIndex]?.textContent);
+        const index=school.ordinals?.findIndex(n=>normalizeTitle(n)===title)??-1;
+        if(cell.querySelector('.btn-review-request')||/بانتظار/.test(clean(cell.textContent)))continue;
+        for(const anchor of cell.querySelectorAll('a[href*="/AttendStudents/" i]')){
+          const href=anchor.getAttribute('href');
+          const action=href.match(/\/AttendStudents\/(View|IndexDirector)(?:[/?]|$)/i)?.[1];
+          if(!action)continue;
+          const url=nativeUrl(href,action);
+          const q=Object.fromEntries([...url.searchParams].map(([k,v])=>[k.toLowerCase(),v]));
+          if(!validTicks(q.dateattend||'',date))continue;
+          const recorded=action.toLowerCase()==='view';
+          if(recorded&&/لم يتم الرصد/.test(cell.textContent))continue;
+          const selected=cell.querySelector('select option:checked,a:not([href*="AttendStudents" i])');
+          links.set(url.href,{url,recorded,ticks:q.dateattend,id:q.idschedule||'',slot:index<0?'':String(index+1),position:String(position),
+            subject:clean(selected?.textContent),teacher:clean(cell.querySelector('[data-teacher-name]')?.dataset.teacherName)});
+        }
+      }
+      return [...links.values()];
+    }
+    function attendanceFields(html){
+      const fields=new Map();
+      for(const m of String(html).matchAll(/\b(?:var|let|const)\s+(\w+)\s*=\s*(?:['"]([^'"]*)['"]|(\d+)(?=\s*[,;\r\n]|$))/gi))
+        fields.set(m[1].toLowerCase(),m[2]??m[3]);
+      return fields;
+    }
+    // Preserve opaque identifiers supplied by the timetable.
+    function validSubjectId(value){
+      return typeof value==='string'&&/^[\w+\/=.~-]{1,160}$/.test(value)&&
+        /[a-z1-9]/i.test(value)&&!/^([-+]\d+|null|undefined|false|true|nan|none|n\/a)$/i.test(value);
+    }
+    // A missing course is not a missing lesson. View accepts an empty filter;
+    // the director form expects the platform's own value, including placeholders.
+    const unspecifiedSubject=value=>value==null||/^(?:0*|-\d+|null|undefined)$/i.test(value)&&!validSubjectId(value);
+    const sameSubject=(a,b)=>a===b||unspecifiedSubject(a)&&unspecifiedSubject(b);
+    async function classLesson(link,id,name,date,signal){
+      let page=await responseData(link.url,signal,false,'',!link.recorded);
+      let fields=attendanceFields(page.html);
+      const names={classroomid:'معرّف الفصل',lectureid:'رقم الحصة',dateattendticks:'تاريخ الحصة',subjectid:'معرّف المادة'};
+      const missing=()=>Object.keys(names).filter(k=>k!=='subjectid').filter(k=>!fields.get(k)||fields.get(k)==='0');
+      const requireField=(ok,reason)=>{
+        if(!ok)throw Object.assign(new Error(reason),{slotReason:reason});
+      };
+      if(missing().length){
+        const first=fields;
+        page=await responseData(link.url,signal,false,'',link.recorded);
+        fields=attendanceFields(page.html);
+        for(const k of Object.keys(names)){
+          if(k==='subjectid'&&!validSubjectId(first.get(k)))continue;
+          if(!first.get(k)||first.get(k)==='0'||!fields.get(k))continue;
+          const sameDay=k==='dateattendticks'&&validTicks(first.get(k),date)&&validTicks(fields.get(k),date);
+          requireField(sameDay||first.get(k)===fields.get(k),'تعارض '+names[k]+' بين نسختي الكشف.');
+        }
+      }
+      requireField(!missing().length,'لم تُرجع صفحة الحصة '+missing().map(k=>names[k]).join(' و')+'.');
+      const slot=fields.get('lectureid'),subjectId=fields.get('subjectid'),ticks=fields.get('dateattendticks');
+      requireField(fields.get('classroomid')===id,'معرّف الفصل في الكشف يختلف عن معرّف الفصل في الجدول.');
+      requireField(/^[1-9]\d?$/.test(slot)&&Number(slot)<=24,'رقم الحصة في الكشف غير صالح.');
+      requireField(!link.slot||slot===link.slot,'الجدول يشير للحصة '+link.slot+' والكشف للحصة '+slot+'.');
+      requireField(validTicks(link.ticks,date)&&validTicks(ticks,date),'تاريخ الكشف لا يوافق اليوم المحدد '+date+'.');
+      requireField(validSubjectId(subjectId)||unspecifiedSubject(subjectId),'معرّف المادة في الكشف بصيغة غير مدعومة.');
+      if(unspecifiedSubject(subjectId))requireField(link.slot===slot||link.position===slot||!!link.id,'تعذّر تحديد الحصة دون معرّف المادة.');
+      const roll={classRoomId:id,subjectId:subjectId??'',lectureId:slot,studentAttendDateTicks:ticks,IdSchedule:link.id};
+      return {roll,classLink:link.url.href,attendance:link.recorded,classroom:name,date,
+        teacher:link.teacher||'جدول الفصل',subject:link.subject||fields.get('subjectname')||''};
+    }
+    async function recoverClasses(lessons,date,signal,update,issues,scanSchool){
+      const rooms=new Map();
+      for(const issue of issues)if(issue.key)rooms.set(issue.key.split('/')[1],issue.cells[1]);
+      for(const l of lessons.values())if(l&&(scanSchool||l.attendance==null))rooms.set(l.roll.classRoomId,l.classroom);
+      if(scanSchool){
+        try{for(const [id,name] of await classrooms(signal))rooms.set(id,name);}
+        catch{signal.throwIfAborted();}
+      }
+      const recovered=new Map(),blocked=new Set(),jobs=[],diagnostics=new Map();
+      let done=0;
+      await pool([...rooms],signal,async([id,name])=>{
+        try{
+          const row=await classRow(date,signal,id);
+          const known=new Set([...lessons.values()].filter(l=>l&&l.roll.classRoomId===id&&l.attendance!=null)
+            .map(l=>[l.roll.IdSchedule,l.roll.studentAttendDateTicks,l.attendance].join('/')));
+          const links=classLinks(row,date);
+          for(const issue of issues)if(issue.key?.startsWith(date+'/'+id+'/')){
+            const slot=issue.key.split('/')[2];
+            if(!links.some(link=>(link.slot||link.position)===slot))diagnostics.set(issue.key,'لم يظهر رابط كشف مؤكد لهذه الحصة في جدول الفصل.');
+          }
+          for(const link of links){
+            if(link.slot&&lessons.get([date,id,link.slot].join('/'))?.attendance!=null)continue;
+            if(link.id&&known.has([link.id,link.ticks,link.recorded].join('/')))continue;
+            jobs.push({link,id,name});
+          }
+        }catch{
+          signal.throwIfAborted();
+          for(const issue of issues)if(issue.key?.startsWith(date+'/'+id+'/'))diagnostics.set(issue.key,'تعذّرت قراءة جدول الفصل لهذا اليوم.');
+        }
+        update('استكمال البيانات من جداول الفصول',++done,rooms.size);
+      });
+      done=0;
+      await pool(jobs,signal,async({link,id,name})=>{
+        try{
+          const l=await classLesson(link,id,name,date,signal);
+          const key=[date,id,l.roll.lectureId].join('/');
+          const previous=lessons.get(key);
+          if(previous?.attendance!=null)return;
+          if(recovered.has(key))blocked.add(key);
+          else recovered.set(key,l);
+        }catch(error){
+          signal.throwIfAborted();
+          const key=[date,id,link.slot||link.position].join('/');
+          diagnostics.set(key,error.slotReason||'تعذّر فتح كشف الحصة من جدول الفصل.');
+        }
+        finally{update('مطابقة كشوف الحضور',++done,jobs.length);}
+      });
+      verify();signal.throwIfAborted();
+      for(const key of blocked){
+        recovered.delete(key);
+        diagnostics.set(key,'وُجد أكثر من كشف للحصة نفسها.');
+      }
+      for(const [key,l] of recovered)lessons.set(key,l);
+      return {recovered,rooms,diagnostics};
     }
     async function load(signal,update,fallbackRoom=''){
       reset();verify();
@@ -199,7 +425,12 @@ globalThis.TaqareeriPresence = (() => {
       settings?.auto(roster.schoolName||school.currentSchoolName(scope));
       const jobs=dates.flatMap(date=>roster.teachers.map(t=>({date,t})));
       let done=0,fail=0,skipped=0;
-      const lessons=new Map();
+      const lessons=new Map(),issues=[],conflicts=new Set(),missing=[];
+      const recordIssue=(teacher,room,slot,why,key,lesson)=>{
+        const prep=lesson?.state==='unprepared'?'غير محضّرة':
+          ['sync','async','prepared'].includes(lesson?.state)?'محضّرة':'غير مؤكدة';
+        issues.push({cells:[teacher,room||'—',slot||'—',prep,why],key});
+      };
       await pool(jobs,signal,async({date,t})=>{
         verify();
         let day=await school.readRollDay(t,date,signal);
@@ -208,30 +439,94 @@ globalThis.TaqareeriPresence = (() => {
           const retry=await school.readRollDay(t,date,signal);
           if(retry&&(!day||retry.periods.filter(l=>l?.roll).length>=day.periods.filter(l=>l?.roll).length))day=retry;
         }
-        if(!day)fail++;
-        for(const l of day?.periods||[]){
+        if(!day){
+          fail++;
+          if(copy)missing.push(t);
+        }
+        for(const [index,l] of (day?.periods||[]).entries()){
           if(!l)continue;
-          if(!l.roll){skipped++;continue;}
+          if(!l.roll){
+            skipped++;
+            if(copy)recordIssue(t.name,l.classroom,index+1,'لم تتأكد بيانات ربط الحصة بكشف الحضور',l.rollRoomId?[date,l.rollRoomId,index+1].join('/'):null,l);
+            continue;
+          }
           const key=[date,l.roll.classRoomId,l.roll.lectureId].join('/');
-          if(lessons.has(key)){lessons.set(key,null);skipped++;continue;}
+          if(lessons.has(key)){
+            const previous=lessons.get(key);
+            if(!conflicts.has(key)){
+              conflicts.add(key);skipped++;
+              if(copy)recordIssue(previous.teacher+' / '+t.name,l.classroom,l.roll.lectureId,'تكرّر الفصل والحصة في أكثر من جدول',key);
+            }
+            lessons.set(key,null);continue;
+          }
           lessons.set(key,{...l,date,teacher:t.name,owner:t});
         }
         update('قراءة جداول المعلمين',++done,jobs.length);
       });
       verify();signal.throwIfAborted();
+      if(missing.length){
+        update('التحقق من صفحة جدول المعلم',0,missing.length);
+        let checked=0;
+        await school.retryDay(missing,from.value,signal,(row,i)=>{
+          const teacher=missing[i].name;
+          if(!row||row.error||!row.periods?.some(Boolean)&&!row.empty&&!row.coveredAbsence)
+            recordIssue(teacher,'','','تعذّرت قراءة جدول اليوم من التقويم وصفحة المعلم');
+          else{
+            fail--;
+            row.periods?.forEach((lesson,index)=>{
+              if(!lesson||school.breakPeriod(row,index,lesson))return;
+              skipped++;
+              recordIssue(teacher,lesson.classroom,index+1,'لم يتأكد كشف الحصة من جدول الفصل',null,lesson);
+            });
+          }
+          update('التحقق من صفحة جدول المعلم',++checked,missing.length);
+        });
+      }
+      let restored=0;
+      if(copy&&(missing.length||skipped||roster.incomplete||[...lessons.values()].some(l=>l?.attendance==null))){
+        const {recovered,rooms,diagnostics}=await recoverClasses(lessons,from.value,signal,update,issues,
+          missing.length>0||roster.incomplete||issues.some(issue=>!issue.key));
+        restored=recovered.size;
+        // Name matching reconciles diagnostics only. Never create a writable slot by name.
+        const roomKey=name=>clean(name).split(/\s+[-–]\s+/).pop().replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[أإآ]/g,'ا').replace(/\s+/g,'');
+        const ids=new Map();
+        for(const [id,name] of rooms){
+          const k=roomKey(name);
+          if(!ids.has(k))ids.set(k,new Set());
+          ids.get(k).add(id);
+        }
+        for(let i=issues.length-1;i>=0;i--){
+          const {cells,key}=issues[i],matches=ids.get(roomKey(cells[1]));
+          const resolved=key||(!key&&cells[1]!=='—'&&matches?.size===1?[from.value,...matches,cells[2]].join('/'):'');
+          if(recovered.has(resolved)){issues.splice(i,1);skipped--;}
+          else if(diagnostics.has(resolved))cells[4]=diagnostics.get(resolved);
+          else if(!key&&lessons.get(resolved)?.attendance!=null)cells[4]='يوجد كشف للفصل في هذه الحصة. تعذّرت مطابقة المعلم.';
+        }
+      }
       list=[...lessons.values()].filter(Boolean).sort((a,b)=>a.date.localeCompare(b.date)||a.roll.lectureId-b.roll.lectureId);
       note=[roster.incomplete?'قائمة المعلمين جزئية':'',fail?'جداول تعذرت قراءتها على مستوى المدرسة '+fail:'',skipped?'حصص لم تتأكد بياناتها في المدرسة '+skipped:''].filter(Boolean).join(' · ');
-      check(list.length,'لم تتوفر حصص قابلة للقراءة. '+note);
+      if(copy&&(note||restored)){
+        const summary=el('summary',[restored?'حصص استُكملت من جداول الفصول ('+restored+')':'',roster.incomplete?'قائمة المعلمين جزئية':'',fail?'جداول لم تُقرأ ('+fail+')':'',skipped?'حصص مستبعدة ('+skipped+')':'','عرض التفاصيل'].filter(Boolean).join('  ·  '));
+        coverageBox.append(summary,el('p','تشمل الملاحظات المدرسة كاملة. لا تدخل الحصص غير المؤكدة في التعميم.'));
+        if(issues.length){
+          const table=ui.table(['المعلم','الفصل','الحصة','التحضير','سبب الاستبعاد'],issues.map(issue=>issue.cells));
+          table.style.cssText='min-width:0;table-layout:fixed;width:100%;overflow-wrap:anywhere';
+          coverageBox.append(table);
+        }
+        p.body.insertBefore(coverageBox,results);
+      }
+      check(list.length,'لم تتوفر حصص قابلة للقراءة. '+(copy?'':note));
       for(const [id,name] of new Map(list.map(l=>[l.roll.classRoomId,l.classroom])))option(room,name,id);
+      if(copy){room.insertBefore(new Option('كل الفصول', 'all'),room.firstChild);room.selectedIndex=allClasses.checked?0:1;}
       if(fallbackRoom){room.value=fallbackRoom;check(room.value,'تعذرت مطابقة الفصل في جداول المعلمين.');}
       room.onchange();
       if(report)return showReport(signal,update);
       status.textContent ||= 'اختر الفصل ثم اعرض الكشف.';
     }
     const headers=()=>({'X-Requested-With':'XMLHttpRequest',RequestVerificationToken:document.querySelector('#csrfid')?.value||document.querySelector('[name="__RequestVerificationToken"]')?.value||''});
-    const responseData=async(url,signal,post=false,token='')=>{
+    const responseData=async(url,signal,post=false,token='',fullPage=false)=>{
       verify();
-      const h=headers();
+      const h=fullPage?{}:headers();
       if(token)h.RequestVerificationToken=token;
       if(post)h['Content-Type']='application/x-www-form-urlencoded; charset=UTF-8';
       const res=await fetch(url,{method:post?'POST':'GET',headers:h,redirect:'error',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
@@ -249,31 +544,50 @@ globalThis.TaqareeriPresence = (() => {
     function viewPath(l){
       return root+'View/'+encodeURIComponent(scope)+'?'+new URLSearchParams({IdSchedule:l.roll.IdSchedule,dateAttend:l.roll.studentAttendDateTicks});
     }
-    async function director(l,signal){
-      let path;
-      if(l.attendance===true){
-        const view=await responseData(viewPath(l),signal);
-        path=asDoc(view.html).querySelector('a[href*="/AttendStudents/IndexDirector" i]')?.getAttribute('href');
-      }else{
-        const sunday=d=>school.shiftDate(d,-school.weekday(d));
-        const week=Math.round((Date.parse(sunday(l.date))-Date.parse(sunday(today)))/604800000);
-        const query=new URLSearchParams({SchoolId:scope,classRoomId:l.roll.classRoomId,week,ScheduleDate:sunday(l.date).replaceAll('-','/')});
-        const res=await responseData('/SchoolSchedule/Schedule/GetClassRoomSchedule?'+query,signal,true);
-        const rows=[...asDoc(res.html).querySelectorAll('tr')].filter(r=>clean(r.cells[0]?.textContent).includes(school.weekdays[school.weekday(l.date)]));
-        const links=rows.flatMap(r=>[...r.querySelectorAll('a[href*="/AttendStudents/IndexDirector" i]')]).filter(a=>{
-          const u=nativeUrl(a.getAttribute('href'),'IndexDirector');
-          const q=Object.fromEntries([...u.searchParams].map(([k,v])=>[k.toLowerCase(),v]));
-          return q.idschedule===l.roll.IdSchedule&&q.dateattend===l.roll.studentAttendDateTicks;
-        });
-        if(links.length===1)path=links[0].getAttribute('href');
+    // Keep the platform's full URLs, including teacherId and lectureClassId.
+    async function directorPath(l,signal){
+      if(l.classLink&&!l.attendance)return l.classLink;
+      const views=new Set();
+      const {classRoomId,lectureId,IdSchedule}=l.roll;
+      try{
+        const row=await classRow(l.date,signal,classRoomId);
+        const available=classLinks(row,l.date);
+        const exact=available.filter(link=>
+          (!link.slot||link.slot===lectureId)&&
+          (link.slot===lectureId||link.id&&link.id===IdSchedule));
+        // Position only locates a candidate. director() validates all four fields.
+        const links=exact.length?exact:available.filter(link=>!link.slot&&link.position===lectureId&&link.recorded===l.attendance);
+        const direct=links.filter(link=>!link.recorded);
+        if(direct.length===1)return direct[0].url.href;
+        if(links.length===1&&links[0].recorded)views.add(links[0].url.href);
+      }catch(error){signal.throwIfAborted();verify();}
+      if(l.attendance){
+        if(l.classLink)views.add(l.classLink);
+        else if(IdSchedule&&!views.size)views.add(viewPath(l));
       }
-      check(path,'لم تتوفر صلاحية رصد هذه الحصة أو انتهت فترة التعديل.');
-      const page=await responseData(nativeUrl(path,'IndexDirector'),signal);
-      const vars=new Map([...String(page.html).matchAll(/\b(?:var|let|const)\s+(\w+)\s*=\s*['"]([^'"]*)['"]/gi)].map(m=>[m[1].toLowerCase(),m[2]]));
+      for(const href of views){
+        const view=await responseData(href,signal,false,"",true);
+        const links=new Set([...asDoc(view.html).querySelectorAll('a[href*="/AttendStudents/IndexDirector" i]')]
+          .map(a=>a.getAttribute('href')));
+        if(links.size===1)return [...links][0];
+      }
+      return null;
+    }
+    async function director(l,signal){
+      const path=await directorPath(l,signal);
+      check(path,'لم يظهر رابط '+(l.attendance?'التعديل':'الرصد')+' لهذه الحصة في مدرستي.');
+      const page=await responseData(nativeUrl(path,'IndexDirector'),signal,false,'',true);
+      const vars=attendanceFields(page.html);
       const url=nativeUrl(vars.get('getattendstudentsurl'),'GetAttendStudents');
       for(const key of ['classRoomId','subjectId','lectureId','studentAttendDateTicks','lectureClassId']){
         const value=vars.get(({studentAttendDateTicks:'dateattendticks',lectureClassId:'lectureclassidval'})[key]||key.toLowerCase());
-        if(key!=='lectureClassId')check(value&&value===l.roll[key],'بيانات الحصة في نموذج المدير تختلف عن الجدول. أعد الجلب.');
+        if(key!=='lectureClassId'){
+          const label={classRoomId:'الفصل',subjectId:'المادة',lectureId:'رقم الحصة',studentAttendDateTicks:'تاريخ الحصة'}[key];
+          const matches=key==='studentAttendDateTicks'
+            ?validTicks(value,l.date)&&validTicks(l.roll[key],l.date)
+            :key==='subjectId'?sameSubject(value,l.roll.subjectId):value&&value===String(l.roll[key]);
+          check(matches,'تعذّرت مطابقة '+label+' بين نموذج المدير والجدول.');
+        }
         url.searchParams.set(key,value||'');
       }
       url.searchParams.set('sortBy','asc');
@@ -303,14 +617,14 @@ globalThis.TaqareeriPresence = (() => {
       if(edit)return director(l,signal);
       if(l.view){
         const view=await responseData(l.view,signal);
-        const fields=new Map([...String(view.html).matchAll(/\bvar\s+(\w+)\s*=\s*['"](\d+)['"]/ig)].map(m=>[m[1].toLowerCase(),m[2]]));
-        check(fields.get('classroomid')===l.roll.classRoomId&&validTicks(fields.get('dateattendticks'),l.date)&&fields.get('subjectid')&&fields.get('lectureid'),'تعذّرت مطابقة بيانات كشف الفصل.');
+        const fields=attendanceFields(view.html);
+        check(fields.get('classroomid')===l.roll.classRoomId&&validTicks(fields.get('dateattendticks'),l.date)&&(validSubjectId(fields.get('subjectid'))||unspecifiedSubject(fields.get('subjectid')))&&/^[1-9]\d?$/.test(fields.get('lectureid')),'تعذّرت مطابقة بيانات كشف الفصل.');
         l.roll.subjectId=fields.get('subjectid');
         l.roll.lectureId=fields.get('lectureid');
         l.roll.studentAttendDateTicks=fields.get('dateattendticks');
       }
       const {classRoomId,subjectId,lectureId,studentAttendDateTicks}=l.roll;
-      const params=new URLSearchParams({classRoomId,subjectId,lectureId,studentAttendDateTicks,attendStatusId:'',studentName:''});
+      const params=new URLSearchParams({classRoomId,subjectId:unspecifiedSubject(subjectId)?'':subjectId,lectureId,studentAttendDateTicks,attendStatusId:'',studentName:''});
       const students=new Map();
       let pages=1;
       for(let page=1;page<=pages;page++){
@@ -333,6 +647,26 @@ globalThis.TaqareeriPresence = (() => {
       catch(error){
         signal.throwIfAborted();
         if(!/تعذر جلب الكشف|لم توفر مدرستي|تعذرت قراءة أسماء/.test(error.message))throw error;
+        // A recorded source needs only a verified view, not editing privileges.
+        const row=await classRow(l.date,signal,l.roll.classRoomId);
+        const views=classLinks(row,l.date).filter(a=>a.recorded&&
+          (a.slot?a.slot===l.roll.lectureId:a.id&&a.id===l.roll.IdSchedule||a.position===l.roll.lectureId));
+        if(views.length===1){
+          const view=await responseData(views[0].url,signal);
+          const fields=attendanceFields(view.html);
+          if(fields.get('classroomid')===l.roll.classRoomId&&fields.get('lectureid')===l.roll.lectureId&&
+             sameSubject(fields.get('subjectid'),l.roll.subjectId)&&validTicks(fields.get('dateattendticks'),l.date)){
+            const doc=asDoc(view.html);
+            if(doc.querySelector('#attendViewTable tbody tr')&&!doc.querySelector('#attendViewPager,.pagination,[rel=next]')&&!(view.totalPages>1))
+              return parse(doc,false);
+            const roll={...l.roll,studentAttendDateTicks:fields.get('dateattendticks')};
+            try{return await read({...l,roll,view:null},signal,false);}
+            catch(e){
+              signal.throwIfAborted();
+              if(!/تعذر جلب الكشف|لم توفر مدرستي|تعذرت قراءة أسماء/.test(e.message))throw e;
+            }
+          }
+        }
         return read(l,signal,true);
       }
     }
@@ -347,6 +681,14 @@ globalThis.TaqareeriPresence = (() => {
     }
     async function confirmSlot(l,signal){
       verify();
+      if(l.classLink){
+        const row=await classRow(l.date,signal,l.roll.classRoomId);
+        const links=classLinks(row,l.date).filter(link=>link.url.href===l.classLink&&link.recorded===l.attendance);
+        check(links.length===1,'تغيّر رابط الحصة في جدول الفصل. أعد الجلب.');
+        const fresh=await classLesson(links[0],l.roll.classRoomId,l.classroom,l.date,signal);
+        check(JSON.stringify(fresh.roll)===JSON.stringify(l.roll),'تغيّر كشف الفصل بعد المراجعة.');
+        return;
+      }
       const day=await school.readRollDay(l.owner,l.date,signal);
       const current=day?.periods?.[Number(l.roll.lectureId)-1];
       check(current?.roll&&JSON.stringify(current.roll)===JSON.stringify(l.roll)&&current.attendance===l.attendance,'تغيّر جدول الحصة أو حالة رصدها. أعد الجلب.');
@@ -399,14 +741,345 @@ globalThis.TaqareeriPresence = (() => {
       
     }
     const snapshot=sheet=>JSON.stringify([...sheet.students.values()].map(s=>[s.id||'name:'+s.name,s.name,s.code]).sort((a,b)=>a[0].localeCompare(b[0])));
+    async function verifySaved(l,fresh,wanted,stop){
+      const expected=matchTarget(fresh,wanted);
+      for(let attempt=0;attempt<3;attempt++){
+        try{
+          if(attempt)await new Promise(resolve=>setTimeout(resolve,attempt*500));
+          stop.throwIfAborted();verify();
+          let after;
+          if(attempt<2)after=await read(l,stop,false);
+          else{
+            // Saving can replace the original schedule link and its date representation.
+            let recorded;
+            if(l.owner){
+              const day=await school.readRollDay(l.owner,l.date,stop);
+              const current=day?.periods?.[Number(l.roll.lectureId)-1];
+              if(current?.attendance===true&&current.roll&&validTicks(current.roll.studentAttendDateTicks,l.date))
+                recorded={...current,date:l.date,owner:l.owner};
+            }
+            if(!recorded){
+              const row=await classRow(l.date,stop,l.roll.classRoomId);
+              const links=classLinks(row,l.date).filter(a=>a.recorded&&
+                (a.slot?a.slot===l.roll.lectureId:a.position===l.roll.lectureId||a.id&&a.id===l.roll.IdSchedule));
+              check(links.length===1,'لم يظهر رابط وحيد للكشف المرصود في جدول الفصل.');
+              recorded=await classLesson(links[0],l.roll.classRoomId,l.classroom,l.date,stop);
+            }
+            check(['classRoomId','lectureId'].every(k=>recorded.roll[k]===l.roll[k])&&sameSubject(recorded.roll.subjectId,l.roll.subjectId),'تغيّرت بيانات الفصل أو الحصة أو المادة.');
+            after=copy?await sourceSheet(recorded,stop):await read(recorded,stop,false);
+          }
+          check(after.students.size===fresh.students.size,'كشف غير مكتمل');
+          for(const [id,item] of expected){
+            const sameName=[...after.students.values()].filter(s=>!s.id&&s.name===item.name);
+            const unique=[...fresh.students.values()].filter(s=>s.name===item.name).length===1;
+            const found=after.students.get(id)??(unique&&sameName.length===1?sameName[0]:null);
+            check(found?.name===item.name&&found.code===item.code,'لم تتطابق الحالات.');
+          }
+          return;
+        }catch(error){
+          stop.throwIfAborted();verify();
+          if(attempt===2)throw new Error('تعذّر تأكيد الرصد من الكشف المحدّث. '+(globalThis.TaqareeriAlertText(error.message)||'راجع الحصة في مدرستي.'));
+        }
+      }
+    }
+    async function commit(l,before,wanted,why,stop,all,entry){
+      await confirmSlot(l,stop);
+      const fresh=await read(l,stop,true);
+      check(snapshot(fresh)===before,'تغير الكشف بعد المعاينة.');
+      for(const {url,body,token} of plan(fresh,matchTarget(fresh,wanted),all,why)){
+        verify();stop.throwIfAborted();
+        const h=headers();
+        if(token)h.RequestVerificationToken=token;
+        if(entry)entry.pending={students:fresh.students};
+        const res=await fetch(url,{method:'POST',body,headers:h,redirect:'error',signal:AbortSignal.any([stop,AbortSignal.timeout(15000)])});
+        check(res.ok,'لم تقبل المنصة الطلب.');
+        const reply=await res.json();
+        if(entry&&reply?.result?.status===false)entry.pending=null;
+        if(entry&&reply?.result?.status===true)entry.pending.accepted=true;
+        check(reply?.result?.status===true,reply?.result?.msg||'لم تؤكد المنصة الحفظ.');
+      }
+      await verifySaved(l,fresh,wanted,stop);
+    }
+    async function copySheets(signal,update){
+      check(list.length&&period.value,'اجلب الفصول واختر حصة مرصودة أولًا.');
+      const day=from.value,slot=period.value;
+      const groups=new Map();
+      for(const l of list){
+        const id=l.roll.classRoomId;
+        if(room.value!=='all'&&room.value!==id)continue;
+        check(l.date===day,'تغيّر التاريخ. أعد جلب الفصول.');
+        if(!groups.has(id))groups.set(id,{name:l.classroom,lessons:[]});
+        groups.get(id).lessons.push(l);
+      }
+      const all=[...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'ar',{numeric:true}));
+      const box=()=>el('div',null,{class:'rc-box'});
+      const line=()=>el('div',null,{class:'rc-line'});
+      const tag=text=>el('span',text,{class:'rc-tag'});
+      const warning=text=>el('div',text,{class:'rc-warn'});
+      const message=e=>globalThis.TaqareeriAlertText(e.message)||'تعذرت القراءة';
+      let done=0;
+      async function loadSource(g,source,signal){
+        const sheet=await sourceSheet(source,signal);
+        const wanted=new Map();
+        for(const [id,s] of sheet.students){
+          check(['P','A'].includes(s.code),'توجد حالة خاصة أو غير مؤكدة في المصدر');
+          wanted.set(id,{name:s.name,code:s.code});
+        }
+        check(wanted.size,'الكشف فارغ');
+        Object.assign(g,{source,wanted,original:snapshot(sheet)});
+        g.error=null;
+      }
+      await pool(all,signal,async g=>{
+        try{
+          let source=g.lessons.find(l=>l.roll.lectureId===slot);
+          if(source?.attendance!==true){
+            const id=g.lessons[0].roll.classRoomId;
+            const row=await classRow(day,signal,id);
+            const links=classLinks(row,day).filter(a=>a.recorded&&(a.slot||a.position)===slot);
+            check(links.length===1,'لم يظهر كشف مرصود للحصة المختارة في جدول الفصل.');
+            const found=await classLesson(links[0],id,g.name,day,signal);
+            check(found.roll.lectureId===slot,'رقم الحصة لا يطابق اختيارك.');
+            g.lessons=g.lessons.filter(l=>l!==source);
+            g.lessons.push(found);
+            source=found;
+          }
+          check(source?.attendance===true,'حصة المصدر غير مرصودة أو غير متاحة');
+          await loadSource(g,source,signal);
+        }catch(e){
+          signal.throwIfAborted();verify();
+          g.error=message(e);
+          g.needsAlternative=true;
+          g.alternatives=g.lessons.filter(l=>l.attendance===true&&l.roll.lectureId!==slot)
+            .sort((a,b)=>Number(a.roll.lectureId)-Number(b.roll.lectureId));
+          for(const candidate of g.alternatives){
+            try{
+              await loadSource(g,candidate,signal);
+              g.automatic=true;
+              break;
+            }catch(error){signal.throwIfAborted();verify();g.error=message(error);}
+          }
+        }
+        update('قراءة حصص المصدر',++done,all.length);
+      });
+      verify();signal.throwIfAborted();
+      const form=el('div'),review=el('div'),tools=box(),top=line(),choices=[];
+      const counter=tag(''),bar=el('div',null,{class:'rc-tools'});
+      top.append(el('h3','الحصة '+slot+' · '+day),counter);
+      const reason=ui.field(bar,'سبب الرصد أو التعديل في مدرستي','input',{maxlength:'160',placeholder:'أدخل سبب التعميم'});
+      const refresh=()=>{
+        review.replaceChildren();
+        const selected=choices.filter(c=>c.input.checked);
+        counter.textContent='الفصول المحددة '+new Set(selected.map(c=>c.g)).size+' من '+all.length+' · الحصص '+selected.length+' · استبدال رصد سابق '+selected.filter(c=>c.l.attendance).length;
+      };
+      let selection='new';
+      const selectedByMode=l=>selection==='all'||(selection==='new'&&l.attendance===false)||(selection==='edit'&&l.attendance===true);
+      const choose=kind=>{
+        selection=kind;
+        for(const c of choices)c.input.checked=selectedByMode(c.l);
+        refresh();
+      };
+      const actions=el('div',null,{class:'rc-tools'});
+      actions.append(btn('تحديد كل الحصص غير المرصودة',()=>choose('new')),btn('تحديد المرصودة للتعديل فقط',()=>choose('edit')),btn('كل الحصص بما فيها المرصودة',()=>choose('all')),btn('مسح التحديد',()=>choose('none')));
+      tools.append(top,actions,el('small','التحديد الافتراضي يحافظ على الرصد السابق. لتعديله، حدّد الحصص المرصودة وراجع الفروقات قبل الحفظ.'),bar);
+      form.append(tools);
+
+      function renderGroup(g,card){
+        const heading=line();
+        card.replaceChildren(heading);
+        heading.append(el('h3',g.name));
+        if(g.needsAlternative){
+          const alternatives=g.alternatives;
+          if(alternatives.length){
+            const label=el('label','مصدر بديل لهذا الفصل ');
+            const picker=el('select',null,{class:'rc-alternative'});
+            option(picker,'اختر حصة مرصودة','');
+            for(const l of alternatives)option(picker,'الحصة '+l.roll.lectureId+' · '+(l.subject||l.teacher),l.roll.lectureId);
+            picker.value=g.source?.roll.lectureId||'';
+            label.append(picker);heading.append(label);
+            if(g.automatic)heading.append(tag('اختيار تلقائي · الحصة '+picker.value));
+            picker.onchange=()=>{
+              g.automatic=false;
+              const source=alternatives.find(l=>l.roll.lectureId===picker.value);
+              for(let i=choices.length-1;i>=0;i--)if(choices[i].g===g)choices.splice(i,1);
+              Object.assign(g,{source:null,wanted:null,original:null,error:'اختر حصة مصدر بديلة.'});
+              refresh();
+              if(!source){renderGroup(g,card);return;}
+              p.run(async stop=>{
+                try{
+                  await loadSource(g,source,stop);
+                  stop.throwIfAborted();verify();
+                  status.textContent='تم اختيار الحصة '+source.roll.lectureId+' مصدرًا لفصل '+g.name+' فقط.';
+                }catch(e){
+                  g.source=null;g.error=message(e);
+                  stop.throwIfAborted();
+                }finally{renderGroup(g,card);refresh();}
+              });
+            };
+          }else card.append(warning('لا توجد حصة بديلة مرصودة لهذا الفصل.'));
+        }
+        if(g.error){card.append(warning('مستبعد · '+g.error));return;}
+        const students=[...g.wanted.values()],absent=students.filter(s=>s.code==='A');
+        heading.append(tag('حاضر '+(students.length-absent.length)+' · غائب '+absent.length));
+        const grid=el('div',null,{class:'rc-grid'});
+        for(const l of g.lessons){
+          if(l===g.source){
+            const sourceCard=el('div',null,{class:'rc-slot rc-source'});
+            const info=el('div');
+            info.append(el('strong','الحصة '+l.roll.lectureId+' · '+(l.subject||l.teacher)),el('small','حصة المصدر · لن تتغيّر'));
+            sourceCard.append(info);
+            grid.append(sourceCard);
+            continue;
+          }
+          const label=el('label',null,{class:'rc-slot'}),input=el('input',null,{type:'checkbox'});
+          const desc=el('div');
+          desc.append(el('strong','الحصة '+l.roll.lectureId+' · '+(l.subject||l.teacher)),
+            el('small',l.attendance===true?'استبدال الرصد الحالي':l.attendance===false?'غير مرصودة':'حالة الرصد غير مؤكدة',{class:l.attendance===false?'':'rc-old'}));
+          label.append(input,desc);grid.append(label);
+          if(l.attendance==null)input.disabled=true;
+          else {input.checked=selectedByMode(l);choices.push({g,l,input});}
+        }
+        const details=el('details');
+        details.append(el('summary','كشف المصدر · '+g.source.teacher+' · '+students.length+' طالب'));
+        details.ontoggle=()=>{if(details.open&&!details.querySelector('table'))details.append(ui.table(['الطالب','حالة المصدر'],[...absent,...students.filter(s=>s.code==='P')].map(s=>[s.name,labels[s.code]])));};
+        card.append(grid,details);
+        if(grid.children.length===1)card.append(warning('لا توجد حصص أخرى في هذا اليوم.'));
+      }
+      // Keep the review order and avoid moving a card while the user edits it.
+      const priority=g=>g.alternatives?.length?(g.error?2:1):0;
+      const displayOrder=[...all].sort((a,b)=>priority(b)-priority(a));
+      for(const g of displayOrder){
+        const card=box();
+        form.append(card);
+        renderGroup(g,card);
+      }
+      form.onchange=reason.oninput=refresh;
+      choose('new');
+      const prepare=(retry=null)=>p.run(async(sig,progress)=>{
+        verify();review.replaceChildren();
+        const why=reason.value.trim(),selected=retry||choices.filter(c=>c.input.checked);
+        check(selected.length,'حدّد الحصص المراد تعميم الرصد عليها.');
+        check(why,'اكتب سبب الرصد أو التعديل.');
+        let checked=0;
+        const plans=[],failed=[];
+        await pool(selected,sig,async entry=>{
+          const {g,l}=entry;
+          try{
+            if(entry.pending){
+              try{
+                await verifySaved(l,entry.pending,g.wanted,sig);
+                entry.pending=null;
+                return;
+              }catch(error){
+                sig.throwIfAborted();verify();
+                if(entry.pending.accepted)throw error;
+                // Only retry a write when the original roster and slot are still unchanged.
+                try{await confirmSlot(l,sig);}catch{sig.throwIfAborted();throw error;}
+              }
+            }
+            const target=await read(l,sig,true);
+            if(entry.pending){
+              check(snapshot(target)===entry.before,'تغيّر الكشف بعد الإرسال. راجع الحصة في مدرستي.');
+              entry.pending=null;
+            }
+            const matched=matchTarget(target,g.wanted);
+            if(plan(target,matched,true,why).length){
+              const changes=[...matched].filter(([id,s])=>target.students.get(id).code!==s.code);
+              check(!l.attendance||changes.every(([id])=>['P','A'].includes(target.students.get(id).code)),'يوجد رصد خاص لا يمكن استبداله تلقائيًا');
+              plans.push({g,l,before:snapshot(target),differences:l.attendance?changes.map(([id,s])=>[s.name,labels[target.students.get(id).code],labels[s.code]]):[],count:l.attendance?changes.length:matched.size});
+            }
+          }catch(e){sig.throwIfAborted();failed.push({...entry,error:message(e)});}
+          progress('التحقق من الحصص',++checked,selected.length);
+        });
+        verify();sig.throwIfAborted();
+        const panel=box();review.append(panel);
+        panel.append(el('h3','مراجعة التعميم · '+day+' · المصدر الرئيسي '+slot),el('p','السبب · '+why));
+        const showFailures=(container,items)=>{
+          for(const pending of [false,true]){
+            const rows=items.filter(x=>!!x.pending===pending);
+            if(rows.length)container.append(warning((pending?'تعذّر تأكيد الرصد':'لم يتم الحفظ')+' · '+rows.length),
+              ui.table(['الفصل','الحصة','المادة أو المعلم','السبب'],rows.map(({g,l,error})=>[g.name,l.roll.lectureId,l.subject||l.teacher,error])));
+          }
+          if(items.some(x=>x.pending?.accepted))container.append(el('p','الحصص التي قبلت مدرستي طلب حفظها ستُراجع من الكشف المحدّث دون إعادة إرسالها.'));
+          if(items.length)container.append(btn('إعادة المحاولة للحصص المتعثرة فقط',()=>{
+            results.replaceChildren(review);
+            prepare(items);
+          },true));
+        };
+        if(failed.length&&plans.length)panel.append(warning('حصص مستبعدة من الحفظ · '+failed.length),ui.table(['الفصل','الحصة','السبب'],failed.map(x=>[x.g.name,x.l.roll.lectureId,x.error])));
+        else if(failed.length)showFailures(panel,failed);
+        const same=selected.length-failed.length-plans.length;
+        if(same)panel.append(el('p','حصص مطابقة دون تغيير · '+same));
+        panel.scrollIntoView({block:'start'});
+        if(!plans.length){
+          status.textContent=failed[0]?.error||'لا يوجد اختلاف عن الرصد الحالي.';
+          if(retry&&!failed.length)panel.append(tag('✓ تم التحقق من جميع الحصص المتعثرة دون إعادة الحفظ.'));
+          return;
+        }
+        plans.sort((a,b)=>all.indexOf(a.g)-all.indexOf(b.g)||a.l.roll.lectureId-b.l.roll.lectureId);
+        const existing=plans.filter(x=>x.l.attendance).length;
+        panel.append(tag('عدد الفصول '+new Set(plans.map(x=>x.g)).size+' · عدد الحصص '+plans.length));
+        if(existing)panel.append(warning('سيتم استبدال الرصد السابق في '+existing+' حصة. راجع الاختلافات قبل التأكيد.'));
+        panel.append(ui.table(['الفصل','المصدر','الحصة المستهدفة','المقرر','الإجراء','عدد الطلاب المتأثرين'],plans.map(({g,l,count})=>[g.name,g.source.roll.lectureId,l.roll.lectureId,l.subject||l.teacher,l.attendance?'استبدال رصد':'رصد جديد',count])));
+        for(const {g,l,differences} of plans){
+          if(!differences.length)continue;
+          const detail=el('details');
+          detail.append(el('summary',g.name+' · الحصة '+l.roll.lectureId+' · عرض تغييرات الطلاب ('+differences.length+')'));
+          detail.ontoggle=()=>{if(detail.open&&!detail.querySelector('table'))detail.append(ui.table(['الطالب','السابق','الجديد'],differences));};
+          panel.append(detail);
+        }
+        const save=()=>p.run(async(stop,step)=>{
+          verify();review.replaceChildren();
+          const log=[],seen=new Set(),remaining=[...failed];
+          let done=0;
+          try{
+            for(const entry of plans){
+              stop.throwIfAborted();verify();
+              const {g,l,before}=entry;
+              step('حفظ '+g.name+' · الحصة '+l.roll.lectureId,done,plans.length);
+              try{
+                check(g.source.roll.classRoomId===l.roll.classRoomId&&l.date===day&&l.roll.lectureId!==g.source.roll.lectureId&&g.source.date===day,'تعارض بيانات الفصل أو الحصة');
+                if(!seen.has(g)){
+                  await confirmSlot(g.source,stop);
+                  check(snapshot(await sourceSheet(g.source,stop))===g.original,'تغيّر كشف المصدر. أعد الجلب.');
+                  seen.add(g);
+                }
+                await commit(l,before,g.wanted,why,stop,true,entry);
+                entry.pending=null;
+                log.push([g.name,g.source.roll.lectureId,l.roll.lectureId,el('strong','✓ تم التحقق',{style:'color:#15803d'})]);
+              }catch(error){
+                remaining.push({...entry,error:message(error)});
+                done++;
+                stop.throwIfAborted();verify();
+                continue;
+              }
+              done++;
+            }
+          }finally{
+            for(const entry of plans.slice(done))remaining.push({...entry,error:'لم يبدأ التنفيذ'});
+            reset();
+            const out=box();results.append(out);
+            out.append(el('h3','نتيجة التعميم · '+day+' · المصدر الرئيسي '+slot),tag('تم التحقق من رصد '+log.length+' من '+(plans.length+failed.length)+' حصة'));
+            showFailures(out,remaining);
+            if(log.length)out.append(ui.table(['الفصل','المصدر','الحصة المستهدفة','النتيجة'],log));
+            out.scrollIntoView({block:'start'});
+          }
+          status.textContent=remaining.length?'انتهى التنفيذ. راجع الحصص المتعثرة أدناه.':'تم التحقق من رصد '+log.length+' حصة. أعد الجلب لعرض أحدث البيانات.';
+        });
+        panel.append(btn('تأكيد الحفظ في مدرستي',save,true),...(retry?[btn('إعادة فحص الحصص المتعثرة',()=>prepare(retry))]:[btn('العودة للتحديد',()=>review.replaceChildren())]));
+        status.textContent='راجع الحصص قبل اعتمادها في مدرستي.';
+      });
+      bar.append(btn('مراجعة قبل الحفظ',()=>prepare(),true));
+      results.append(review,form);
+      status.textContent='اختر الحصص المستهدفة. تبقى حصة المصدر دون تغيير في كل فصل.';
+    }
     async function editSheet(signal){
       const source=filtered().find(l=>l.roll.lectureId===period.value);
-      check(source&&(!copy||source.attendance===true),'اختر حصة صالحة.');
+      check(source,'اختر حصة صالحة.');
       let sheet;
       try{sheet=await sourceSheet(source,signal);}
       catch(error){
         signal.throwIfAborted();
-        if(copy||source.attendance!==true)throw error;
+        if(source.attendance!==true)throw error;
         const view=await read(source,signal,false);
         verify();signal.throwIfAborted();
         results.append(ui.table(['الطالب','حالة الرصد'],[...view.students.values()].map(s=>[s.name,labels[s.code]||'غير مؤكدة'])));
@@ -415,28 +1088,18 @@ globalThis.TaqareeriPresence = (() => {
       }
       verify();signal.throwIfAborted();
       const original=snapshot(sheet);
-      const choices=new Map(),targets=[],review=el('div');
+      const choices=new Map(),review=el('div');
       const rows=[...sheet.students.values()].map(s=>{
         const input=el('select',null,{'aria-label':s.name});
         if(!['P','A'].includes(s.code))option(input,labels[s.code]||'اختر','');
         option(input,'حاضر','P');option(input,'غائب','A');
         input.value=['P','A'].includes(s.code)?s.code:'';
-        input.disabled=copy;
         choices.set(s.id||'name:'+s.name,input);
-        return [s.name,source.attendance===true?labels[s.code]||'غير مؤكد':'لا يوجد رصد مؤكد',copy?labels[s.code]||'غير مؤكد':input];
+        return [s.name,source.attendance===true?labels[s.code]||'غير مؤكد':'لا يوجد رصد مؤكد',input];
       });
       const form=el('div');
-      if(copy){
-        form.append(el('h3','الحصص المستهدفة في الفصل نفسه'));
-        for(const lesson of filtered().filter(l=>l!==source)){
-          const input=ui.field(form,'الحصة '+lesson.roll.lectureId+' · '+(lesson.subject||lesson.teacher)+' · '+(lesson.attendance===true?'استبدال الرصد الحالي':lesson.attendance===false?'غير مرصودة':'الرصد غير مؤكد'),'input',{type:'checkbox'});
-          input.checked=lesson.attendance===false;
-          input.parentElement.style.cssText='display:inline-flex;gap:8px;padding:10px;margin:4px;border:1px solid #bddbd7;border-radius:10px';
-          targets.push([lesson,input]);
-        }
-      }
       const summary=room.selectedOptions[0].text+' · '+source.date+' · الحصة '+source.roll.lectureId;
-      form.append(ui.table(['الطالب','الرصد السابق',copy?'الحالة المنقولة':'الحالة المطلوبة'],rows));
+      form.append(ui.table(['الطالب','الرصد السابق','الحالة المطلوبة'],rows));
       form.onchange=()=>review.replaceChildren();
       const reason=ui.field(form,'سبب الرصد أو التعديل في مدرستي','input',{maxlength:'160',placeholder:'اكتب السبب قبل المراجعة'});
       reason.style.width='min(100%,520px)';
@@ -449,20 +1112,20 @@ globalThis.TaqareeriPresence = (() => {
         const wanted=new Map();
         for(const [id,s] of sheet.students){
           const code=choices.get(id).value;
-          if(!copy&&source.attendance===true&&(!code||code===s.code))continue;
+          if(source.attendance===true&&(!code||code===s.code))continue;
           check(code,'توجد حالة غير مؤكدة أو خاصة لا يمكن نقلها.');
           wanted.set(id,{name:s.name,code});
         }
-        const dest=copy?targets.filter(([,i])=>i.checked).map(([l])=>l):[source];
+        const dest=[source];
         check(dest.length&&wanted.size,'حدّد التعديلات أو الحصص أولًا.');
         const plans=[],details=[];
         for(const l of dest){
           update('فحص الحصة '+l.roll.lectureId,plans.length,dest.length);
           const target=await read(l,sig,true);
           const before=snapshot(target);
-          check(copy||before===original,'تغيّر الكشف. أعد الجلب.');
+          check(before===original,'تغيّر الكشف. أعد الجلب.');
           const matched=matchTarget(target,wanted);
-          if(!plan(target,matched,copy||l.attendance!==true,why).length)continue;
+          if(!plan(target,matched,l.attendance!==true,why).length)continue;
           plans.push({l,before});
           const changed=[...matched].filter(([id,item])=>target.students.get(id).code!==item.code).length;
           details.push([l.roll.lectureId,l.subject||'—',l.teacher,l.attendance===true?'استبدال رصد سابق':l.attendance===false?'رصد جديد':'غير مؤكد',l.attendance===true?changed:wanted.size]);
@@ -475,28 +1138,9 @@ globalThis.TaqareeriPresence = (() => {
           verify();review.replaceChildren();
           let saved=0;
           try{
-            if(copy){await confirmSlot(source,stop);check(snapshot(await sourceSheet(source,stop))===original,'تغيرت حصة المصدر.');}
             for(const {l,before} of plans){
               progress('جارٍ حفظ الحصة '+l.roll.lectureId,saved,plans.length);
-              await confirmSlot(l,stop);
-              const fresh=await read(l,stop,true);
-              check(snapshot(fresh)===before,'تغير الكشف بعد المعاينة.');
-              for(const {url,body,token} of plan(fresh,matchTarget(fresh,wanted),copy||l.attendance!==true,why)){
-                verify();stop.throwIfAborted();
-                const h=headers();
-                if(token)h.RequestVerificationToken=token;
-                const res=await fetch(url,{method:'POST',body,headers:h,redirect:'error',signal:AbortSignal.any([stop,AbortSignal.timeout(15000)])});
-                check(res.ok,'لم تقبل المنصة الطلب.');
-                const reply=await res.json();
-                check(reply?.result?.status===true,reply?.result?.msg||'لم تؤكد المنصة الحفظ.');
-              }
-              const after=await read(l,stop,false);
-              for(const [id,item] of matchTarget(fresh,wanted)){
-                const sameName=[...after.students.values()].filter(s=>!s.id&&s.name===item.name);
-                const unique=[...fresh.students.values()].filter(s=>s.name===item.name).length===1;
-                const found=after.students.get(id)??(unique&&sameName.length===1?sameName[0]:null);
-                check(found?.name===item.name&&found.code===item.code,'تعذر التحقق من نتيجة الحفظ.');
-              }
+              await commit(l,before,wanted,why,stop,l.attendance!==true);
               saved++;
             }
             reset();status.textContent='تم التحقق من رصد '+saved+' حصة. أعد الجلب لعرض أحدث البيانات.';
@@ -509,12 +1153,12 @@ globalThis.TaqareeriPresence = (() => {
         status.textContent='راجع التغييرات قبل الاعتماد.';results.scrollTop=0;
       });
       results.append(review,btn('مراجعة قبل الحفظ',prepare,true),form);
-      status.textContent=summary+' · '+source.teacher+' · تم جلب '+sheet.students.size+' طالب'+(copy&&note?' · '+note:'');
+      status.textContent=summary+' · '+source.teacher+' · تم جلب '+sheet.students.size+' طالب';
     }
     controls.append(btn('جلب الفصول',()=>p.run(load),true),btn(report?'عرض التقرير':'عرض الكشف',()=>{
       clear();
       p.run(async(signal,update)=>{
-        verify();check(filtered().length,'اجلب الفصول واختر الفصل أولًا.');
+        verify();if(copy)return copySheets(signal,update);check(filtered().length,'اجلب الفصول واختر الفصل أولًا.');
         if(report)await (direct?readClassDates:showReport)(signal,update);else await editSheet(signal);
       });
     }));

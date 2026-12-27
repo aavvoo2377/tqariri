@@ -107,7 +107,7 @@ globalThis.TaqareeriCover = (() => {
       catch{throw Error('لم يصل رد النشر. راجع سجل عدم التوافر قبل إعادة المحاولة.');}
       requireMatch(result?.success===true,result?.message||'لم تؤكد مدرستي النشر.');
     }
-    async function records(signal,requested=[date],onlyWaiting=false){
+    async function records(signal,requested=[date],onlyWaiting=false,onPartial=()=>{}){
       const confirmed=new Set();
       const found=new Map();
       let pages=1;
@@ -121,29 +121,36 @@ globalThis.TaqareeriCover = (() => {
       }
       for(let page=1;page<=pages;page++){
         const res=await request(endpoint('GetTeacherStatus',{page}),signal,{...ids,page,pageNumber:page});
-        const table=doc(res);
-        requireMatch(typeof res?.html==='string'||table.querySelector('table'),'تعذرت قراءة سجل التأمين.');
+        const table=doc(res?.Html??res);
+        requireMatch(typeof (res?.html??res?.Html)==='string'||table.querySelector('table'),'تعذرت قراءة سجل التأمين.');
         pages=Math.max(pages,Number(res.totalPages)||1,...[...table.querySelectorAll('[data-page]')].map(n=>Number(n.dataset.page)||1));
         requireMatch(Number.isInteger(pages)&&pages<=50,'سجل التأمين غير مكتمل.');
         for(const row of table.querySelectorAll('tbody tr')){
           const cells=[...row.cells].map(c=>c.textContent.trim().replace(/\s+/g,' '));
-          if(cells.length<5)continue;
-          const id=row.querySelector('[row-id-enc]')?.getAttribute('row-id-enc');
+          if(cells.length<4||!row.querySelector('td'))continue;
+          // Completed assignments can omit the action column or its button.
+          if(cells.length===4)cells.unshift('');
+          if(/ملغى|ملغي|تم إلغاء/.test(cells[2]))continue;
+          const id=row.getAttribute('row-id-enc')||row.querySelector('[row-id-enc]')?.getAttribute('row-id-enc');
           const raw=cells[4].replace(/[٠-٩]/g,n=>'٠١٢٣٤٥٦٧٨٩'.indexOf(n)).replace(/[\u200e\u200f\u061c]/g,'');
           const stamp=raw.match(/(\d{1,4})[./-](\d{1,2})[./-](\d{1,4})/);
-          requireMatch(stamp&&id,'لم يتأكد تاريخ سجل التأمين.');
+          if(!stamp){onPartial();continue;}
           const parts=stamp.slice(1);
           const recordDay=dates.get(key(parts[0].length===4?parts:parts.reverse()));
           if(!recordDay)continue;
           const time=raw.replace(stamp[0],'').trim();
           const alt=cells[1];
-          requireMatch(alt,'اسم البديل غير متاح.');
+          if(!alt||!/[\p{L}]/u.test(alt)){onPartial();continue;}
           if(onlyWaiting){
             if(norm(cells[2])==='انتظار'&&/\p{L}/u.test(alt))confirmed.add(recordDay);
             if(confirmed.size===requested.length)return confirmed;
             continue;
           }
-          found.set(recordDay+id,{recordDay,values:[teacher.name,alt,row.dataset.lectureId||time||'—',row.dataset.classroomName||row.querySelector('[data-classroom-name]')?.dataset.classroomName||'—',cells[3],cells[2]||'—','']});
+          const slot=row.dataset.lectureId||time||'—';
+          const room=row.dataset.classroomName||row.querySelector('[data-classroom-name]')?.dataset.classroomName||'—';
+          const values=[teacher.name,alt,slot,room,cells[3],cells[2]||'—',''];
+          const recordKey=JSON.stringify([recordDay,id||null,...values]);
+          found.set(recordKey,{recordDay,values});
         }
       }
       return onlyWaiting?confirmed:[...found.values()];
@@ -179,6 +186,7 @@ globalThis.TaqareeriCover = (() => {
       const roster=await school.loadTeachers(signal,{temporary:true});
       settings.auto(roster.schoolName||school.currentSchoolName(scope));
       const rows=[],failed=[],days=new Map();
+      let partial=false;
       function calendar(teacher){
         if(!days.has(teacher))days.set(teacher,Promise.resolve().then(()=>school.readRollDay(teacher,day,signal,'cover')).catch(()=>{signal.throwIfAborted();}));
         return days.get(teacher);
@@ -190,7 +198,7 @@ globalThis.TaqareeriCover = (() => {
           verify();signal.throwIfAborted();
           try{
             const api=service(scope,t,day,verify);
-            const records=(await api.records(signal)).map(item=>item.values);
+            const records=(await api.records(signal,[day],false,()=>{partial=true;})).map(item=>item.values);
             for(const record of records){record.teacher=t;rows.push(record);}
             const needs=r=>r[3]==='—'||!/^\d+$/.test(r[2]);
             if(records.some(needs)){
@@ -234,7 +242,7 @@ globalThis.TaqareeriCover = (() => {
       await Promise.all(Array.from({length:4},worker));verify();signal.throwIfAborted();
       const unresolved=rows.filter(r=>r[3]==='—').length;
       const unknownSlots=rows.filter(r=>!/^\d+$/.test(r[2])).length;
-      const warning=[unknownSlots?'رقم الحصة غير مؤكد في '+unknownSlots+' من التكليفات. يظهر الوقت المتاح في الملاحظات.':'',unresolved?'تعذّر تحديد الفصل لـ '+unresolved+' من التكليفات':'',roster.incomplete?'قائمة المعلمين جزئية':'',failed.length?'تعذرت قراءة سجلات '+failed.length+' من المعلمين':''].filter(Boolean).join(' · ');
+      const warning=[partial?'تعذرت قراءة بعض صفوف التأمين. يظهر ما أمكن تأكيده.':'',unknownSlots?'رقم الحصة غير مؤكد في '+unknownSlots+' من التكليفات. يظهر الوقت المتاح في الملاحظات.':'',unresolved?'تعذّر تحديد الفصل لـ '+unresolved+' من التكليفات':'',roster.incomplete?'قائمة المعلمين جزئية':'',failed.length?'تعذرت قراءة سجلات '+failed.length+' من المعلمين':''].filter(Boolean).join(' · ');
       status.textContent=warning;
       if(!rows.length){
         results.append(ui.element('p',warning?'لم تتوفر سجلات مؤكدة ضمن البيانات المقروءة.':'لا توجد تأمينات مسجلة في هذا اليوم.'));
