@@ -43,7 +43,7 @@ globalThis.TaqareeriClassroomVisits = (ui, school) => {
   function print(visit) {
     const rows = fields.filter(([key]) => visit[key]).map(([key, label]) => [label, visit[key]]);
     try { ui.pdf('استمارة زيارة صفية', ui.table(['البند', 'تفاصيل الزيارة'], rows)); }
-    catch (error) { panel.status.textContent = error.message; }
+    catch (error) { panel.status.textContent = globalThis.TaqareeriAlertText(error.message); }
   }
 
   async function persist(next) {
@@ -74,7 +74,7 @@ globalThis.TaqareeriClassroomVisits = (ui, school) => {
         ui.button('Excel', () => {
           try { ui.downloadExcel(`استمارة زيارة صفية - ${visit.teacher}`, ['البند', 'تفاصيل الزيارة'],
             fields.map(([key, label]) => [label, visit[key]]), [28, 62], 'B'); }
-          catch (error) { panel.status.textContent = error.message; }
+          catch (error) { panel.status.textContent = globalThis.TaqareeriAlertText(error.message); }
         }),
         ui.button('حذف', async () => {
           if (await persist(records.filter(record => record.id !== visit.id))) {
@@ -98,10 +98,20 @@ globalThis.TaqareeriClassroomVisits = (ui, school) => {
     }
   });
   undo.hidden = true;
+  const layout=globalThis.TaqareeriInsightPrint;
+  let settings=layout.options(panel.body);
+  panel.body.insertBefore(settings.element,panel.status);
+  panel.controls.append(ui.button('طباعة سجل التغذية الراجعة',()=>{
+    const rows=visibleVisits().filter(v=>v.feedback).map(v=>[v.date,v.teacher,v.classroom,v.subject,v.feedback,v.followUp]);
+    if(!rows.length){panel.status.textContent='لا توجد ملاحظات مطابقة.';return;}
+    const content=ui.element('div'),table=ui.table(['التاريخ','المعلم','الفصل','المادة','الملاحظة','تاريخ المتابعة'],rows);
+    layout.format(table,'feedback');content.append(table);
+    layout.print(ui,'سجل التغذية الراجعة',content,'feedback',settings);
+  }));
   panel.controls.append(undo, ui.button('تنزيل Excel', () => {
     try { ui.downloadExcel(title, fields.map(([, label]) => label),
       visibleVisits().map(visit => fields.map(([key]) => visit[key])), undefined, 'A'); }
-    catch (error) { panel.status.textContent = error.message; }
+    catch (error) { panel.status.textContent = globalThis.TaqareeriAlertText(error.message); }
   }), ui.button('جلب أسماء المعلمين', () => panel.run(async (signal, update) => {
     const roster = await school.loadTeachers(signal);
     suggestions.replaceChildren(...roster.teachers.map(teacher => ui.element('option', null, { value: teacher.name })));
@@ -121,6 +131,13 @@ globalThis.TaqareeriClassroomVisits = (ui, school) => {
   search.addEventListener('input', render);
   fill();
   return () => {
+    if(settings.element.dataset.school!==school.selectedSchoolId()){
+      settings.element.remove();
+      settings=layout.options(panel.body);
+      panel.body.insertBefore(settings.element,panel.status);
+      settings.element.dataset.school=school.selectedSchoolId();
+    }
+    settings.auto(school.currentSchoolName(school.selectedSchoolId()));
     panel.open();
     panel.run(async (_, update) => {
       const key = 'taqareeri:classroom-visits:' + ui.schoolScope().toLowerCase();

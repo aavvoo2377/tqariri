@@ -207,6 +207,19 @@ globalThis.TaqareeriTimetableBuilder = (ui, school, dataCheck) => {
     message(`تمت قراءة ${next.teachers.length} معلمًا و${next.rooms.length} فصلًا و${next.courses.length} إسنادًا، واستيراد عدد الحصص لـ ${counts.size} إسنادًا من المنصة.${activityCount?` النشاط: ${activityCount} إسنادًا، بحصة أسبوعية واحدة لكل معلم وفصل.`:''} ما لم يتوفر له عدد مؤكد بقي كما هو؛ الصفر يحتاج تحديدًا يدويًا.${registry.incomplete||roster.incomplete?' قائمة المعلمين أو الفصول غير مكتملة.':''}${failures.length?' تعذّرت قراءة أو مطابقة بعض البيانات: '+failures.join(' · '):''}`,registry.incomplete||roster.incomplete||failures.length>0);
   }
   function settings() {
+    actions().append(command('مطابقة جدول نور',async()=>{
+      const current=state,schoolName=school.currentSchoolName(scope);
+      const report=(await globalThis.TaqareeriInsights.summaries(schoolName,scope)).timetable;
+      if(!report||state!==current||school.selectedSchoolId()!==scope)throw Error('أتح الجدول من نور للمدرسة الحالية.');
+      const draft=globalThis.TaqareeriInsights.transfer(state,report.data,school);
+      const preview=ui.table(['اليوم','الحصة','الفصل','المادة','المعلم','الصف'],report.data);
+      main.append(preview);
+      const snapshot=JSON.stringify(state);
+      confirmAction('تمت مطابقة '+report.data.length+' حصة. راجع المعاينة أدناه. استبدال توزيع الحصص في المسودة مع إبقاء الانتظار دون النشر؟',()=>{
+        if(school.selectedSchoolId()!==scope||JSON.stringify(state)!==snapshot)throw Error('تغيرت المسودة. أعد المطابقة.');
+        remember();state=draft;prepared=null;page='review';render();message('تم تحميل المسودة، والنقل للمنصة يحتاج تأكيدًا مستقلًا.');
+      });
+    }));
     note('مشروع مستقل للمدرسة الحالية. الجلب يقرأ البيانات الحالية والإسنادات المحددة دون تعديلها في المنصة.');
     const form=el('div',null,{class:'tt-form'});main.append(form);
     const name=field(form,'اسم المدرسة',state.schoolName);name.onchange=()=>{remember();state.schoolName=name.value;};

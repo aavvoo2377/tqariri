@@ -1,3 +1,8 @@
+globalThis.TaqareeriAlertText = message => {
+  if (!/extension context invalidated|receiving end does not exist|message port closed before a response|message channel closed before a response/i.test(message || '')) return message;
+  const site = location.hostname === 'noor.moe.gov.sa' ? 'نور' : 'مدرستي';
+  return 'انقطع اتصال الصفحة بالإضافة. حدّث صفحة ' + site + ' ثم أعد فتح الخدمة. إذا كنت قد أرسلت طلبًا، تحقّق من حالته قبل تكراره.';
+};
 globalThis.TaqareeriPrint = (content, counts, date, result, titleText = 'تقرير التحضير اليومي', customStyles = '', preparePreview) => {
   const isolated = location.hostname === 'noor.moe.gov.sa';
   const preview = isolated ? {

@@ -103,6 +103,7 @@
     progress: ['…', 'جاري التنفيذ'],
   };
   function notify(kind, detail, percent = 0) {
+    detail = globalThis.TaqareeriAlertText(detail);
     const [icon, title] = messages[kind];
     const showProgress = kind === 'progress' || (kind === 'success' && status.dataset.kind === 'progress');
     status.dataset.kind = kind;

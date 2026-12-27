@@ -935,7 +935,7 @@ globalThis.TaqareeriSchool = (() => {
     return row?.HasAttendance === false ? false : null;
   }
 
-  async function readCalendarDay(teacher, scope, date, signal) {
+  async function readCalendarDay(teacher, scope, date, signal, withRoll = false) {
     const day = weekday(date);
     const [year, month, monthDay] = shiftDate(date, -day).split('-');
     const route = '/SchoolManagment/Lessons/GetCal';
@@ -949,7 +949,8 @@ globalThis.TaqareeriSchool = (() => {
       });
       if (!response.ok || !sameOriginUrl(response.url, location.origin, /^\/schoolmanagment\/lessons\/getcal\/?$/i)
           || !/\bjson\b/i.test(response.headers.get('content-type') ?? '')) return undefined;
-      const data = await response.json();
+      // Keep long tick values exact when requesting a specific attendance sheet.
+      const data = withRoll ? JSON.parse((await response.text()).replace(/("(?:DateTicks|Id|ClassRoomId|SubjectId)"\s*:\s*)(\d{16,})(?=\s*[,}])/g,'$1"$2"')) : await response.json();
       const selected = typeof data?.CurrentSelectedDateString === 'string' ? calendarDate(data.CurrentSelectedDateString, date) : '';
       if (selected !== date || data.CurrentDayIndex !== day || !Array.isArray(data.TimeTable) || data.TimeTable.length > 24) return null;
       if (!data.TimeTable.length) return { name: teacher.name, periods: [], empty: true, error: '' };
@@ -970,6 +971,31 @@ globalThis.TaqareeriSchool = (() => {
           || typeof row?.StudentURL === 'string' && /^https:\/\/teams\.(?:microsoft\.com|live\.com)\/(?:l\/meetup-join|meet)(?:[/?#]|$)/i.test(row.StudentURL.trim()),
       }));
       const result = planCalendarSnapshot({ selected, selectedDay: day, table }, date);
+      if(withRoll==='cover'){
+        const periods=[],seen=new Set();
+        for(const row of table){
+          const slot=Number(row.slot);
+          if(!Number.isInteger(slot)||slot<1||slot>24||typeof row.date!=='string'||calendarDate(row.date)!==date)continue;
+          if(seen.has(slot)){periods[slot-1]=null;continue;}
+          seen.add(slot);
+          const stamp=String(row.start||data.TimeTable[table.indexOf(row)].StartTime||'').replace(/^.*T(?=\d{1,2}:)/,'').replace(/\.\d+$/,'');
+          periods[slot-1]={startMinutes:startMinutes(stamp),classroom:classroomValue(String(row.classroom||'')),
+            subject:row.subject,subjectTitle:row.subjectTitle};
+        }
+        return {periods};
+      }
+      if (withRoll && result) {
+        result.periods.forEach((lesson,index)=>{
+          if (!lesson) return;
+          lesson.startMinutes=result.starts.get(index+1)??startMinutes(table.find(r=>Number(r.slot)===index+1)?.start);
+          const matches=data.TimeTable.filter(row=>Number(row.SlotNumber)===index+1);
+          if(matches.length!==1)return;
+          const {Id,ClassRoomId,SubjectId,DateTicks,LectureClassIdEnc}=matches[0];
+          if([Id,ClassRoomId,SubjectId,DateTicks].every(v=>v && String(v)!=='0'))
+            lesson.roll={IdSchedule:String(Id),classRoomId:String(ClassRoomId),subjectId:String(SubjectId),
+              studentAttendDateTicks:String(DateTicks),lectureId:String(index+1),lectureClassId:LectureClassIdEnc||''};
+        });
+      }
       return result && { ...result, name: teacher.name, error: '' };
     } catch {
       signal.throwIfAborted();
@@ -1645,6 +1671,11 @@ globalThis.TaqareeriSchool = (() => {
     }
   }
 
-  return { loadTeachers, schoolAccessMessage, selectedSchoolId, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames,
+  function readRollDay(teacher,date,signal,mode){
+    const scope=calendarScope(teacher);
+    if(!scope || scope.school!==selectedSchoolId())return null;
+    return readCalendarDay(teacher,scope,date,signal,mode==='cover'?'cover':true);
+  }
+  return { startMinutes, readRollDay, loadTeachers, schoolAccessMessage, selectedSchoolId, readDay, retryDay, readWeek, readLessonDetails, applySubjectNames,
     localDate, weekday, shiftDate, weekdays, ordinals, noSchedule, breakPeriod, currentSchoolName: (id, doc = document) => schoolName(doc, id) };
 })();

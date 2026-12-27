@@ -463,12 +463,12 @@ globalThis.TaqareeriTeacherInsights = (ui, school) => {
         if (isPerformance) ui.pdf(titles[type], reportTable(), note, performancePrintStyles);
         else printCumulative();
       }
-      catch (error) { panel.status.textContent = error.message; }
+      catch (error) { panel.status.textContent = globalThis.TaqareeriAlertText(error.message); }
     });
     const excel = ui.button('تنزيل Excel', () => {
       if (!visible.length) { panel.status.textContent = 'اقرأ التقرير أولًا.'; return; }
       try { globalThis.TaqareeriReportWorkbook.downloadTables(titles[type], reportTable(), [['الفترة', note], ['التاريخ', school.localDate()]]); }
-      catch (error) { panel.status.textContent = error.message; }
+      catch (error) { panel.status.textContent = globalThis.TaqareeriAlertText(error.message); }
     });
     panel.controls.prepend(load, pdf, excel);
     return () => {

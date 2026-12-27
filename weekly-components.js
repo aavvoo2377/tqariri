@@ -17,7 +17,7 @@ globalThis.TaqareeriWeeklyComponents = (() => {
     vocabulary: /^(?:المفردات|مفرداتالدرس|vocabulary|vocabularies)$/,
     objectives: /^(?:الاهداف(?:التعليميه|السلوكيه)?|اهداف(?:الدرس|التعلم)(?:التعليميه)?|هدفالدرس|نواتجالتعلم|(?:(?:lectureclass|lecture|lesson|learning)?(?:objectives?|goals?)|learningoutcomes?))$/,
     strategies: /^(?:الاستراتيجيات|استراتيجياتالتدريس|(?:teaching|lesson|lectureclass)?strateg(?:y|ys|ies))$/,
-    resources: /^(?:الوسايل(?:التعليميه)?|(?:teaching|learning|educational)(?:resources|aids|tools|media)(?:ids?)?|resources|aids)$/,
+    resources: /^(?:الوسايل(?:التعليميه(?:المستخدمه)?)?|(?:teaching|learning|educational)(?:resources|aids|tools|media)(?:ids?)?|resources|aids)$/,
     thinking: /^(?:مهاراتالتفكير|thinkingskills?)$/,
     closure: /^(?:اغلاقالدرس|الخاتمه|(?:lesson)?closure)$/,
     instructions: /^(?:التعليمات|تعليماتالدرس|(?:lesson)?instructions)$/,

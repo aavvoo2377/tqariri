@@ -111,7 +111,7 @@ globalThis.TaqareeriAdminTools = (shadow, school) => {
       try {
         await action(operation.signal, update);
       } catch (error) {
-        status.textContent = operation.signal.aborted ? 'تم إيقاف العملية.' : error.message || 'تعذّرت القراءة.';
+        status.textContent = operation.signal.aborted ? 'تم إيقاف العملية.' : globalThis.TaqareeriAlertText(error.message) || 'تعذّرت القراءة.';
       } finally {
         active = null;
         stop.hidden = progress.hidden = true;

@@ -14,7 +14,7 @@ globalThis.TaqareeriScheduleTools = (ui, school, dataCheck) => {
         try {
           if (label === 'حفظ PDF') ui.pdf(title, printContent ? printContent() : ui.table(columns, rows), note, printStyles);
           else ui.downloadExcel(title, columns, rows, excelWidths, 'A');
-        } catch (error) { panel.status.textContent = error.message; }
+        } catch (error) { panel.status.textContent = globalThis.TaqareeriAlertText(error.message); }
       }));
     }
   }

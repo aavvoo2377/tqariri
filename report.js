@@ -165,8 +165,10 @@
           <button id="release-reload" type="button" hidden>إعادة تحميل الصفحة</button>
         </div>
         <section class="service-group" data-tone="admin"><h2>متابعة المدرسة</h2><div class="service-grid">
+          ${serviceCard('manager', '▦', globalThis.TaqareeriInsights.titles.manager, 'مؤشرات المدرسة وملخصات نور المتاحة')}
+          ${serviceCard('ready', '✓', globalThis.TaqareeriInsights.titles.ready, 'تغطية بيانات المدرسة والفصول والمقررات')}
           ${serviceCard('school-daily', '▥', 'لوحة المدرسة اليومية', 'التحضير والحضور والدخول في شاشة واحدة')}
-          ${serviceCard('attendance', '✓', 'متابعة رصد حضور الحصص', 'حالة الرصد في الحصص المنتهية')}
+          ${serviceCard('presence', '✓', 'الحضور والغياب', 'رصد الحصص وتقارير الطلاب وتأمين المعلّم الغائب')}
           ${serviceCard('data-check', '⌕', 'التحقق من نقص البيانات', 'بيانات الطلاب والمعلمين وجداول الفصول')}
           ${serviceCard('forms', '▤', 'النماذج', 'النماذج الإدارية ونماذج الاختبارات')}
         </div></section>
@@ -174,12 +176,17 @@
           ${serviceCard('daily', '◷', 'التحضير اليومي', 'حالة كل حصة في اليوم المختار')}
           ${serviceCard('weekly', '▤', 'تقرير التحضير الأسبوعي', 'إجمالي الحصص ونسبة التحضير لكل معلم')}
           ${serviceCard('comprehensive', '▧', 'التقرير الأسبوعي الشامل', 'ملخص الأيام وعناصر الدروس')}
+          ${serviceCard('weeklyAudit', '▥', globalThis.TaqareeriInsights.titles.weeklyAudit, 'التحضير ورصد حضور الحصص خلال الأسبوع')}
+          ${serviceCard('elements', '☷', globalThis.TaqareeriInsights.titles.elements, 'العناصر غير المضافة لكل درس')}
+          ${serviceCard('match', '⇄', globalThis.TaqareeriInsights.titles.match, 'مقارنة المقررات والحصص بالنصاب المحفوظ')}
+          ${serviceCard('duty', '◷', globalThis.TaqareeriInsights.titles.duty, 'توزيع حصص الغائبين وطباعة سجل البدلاء')}
           ${serviceCard('weekly-plans', '✎', 'الخطة الأسبوعية لكل فصل', 'الدروس والأهداف والواجبات حسب اليوم')}
           ${serviceCard('schedules', '▦', 'الجداول', 'جداول المعلمين والفصول')}
           ${serviceCard('teacher-login', '↪', 'دخول المعلمين للمنصة', 'آخر دخول وحالة الدخول خلال الفترة')}
         </div></section>
         <section class="service-group" data-tone="students"><h2>الطلاب</h2><div class="service-grid">
           ${serviceCard('student-login', '↪', 'دخول الطلاب للمنصة', 'سجل الدخول اليومي وخلال الفصل الدراسي')}
+          ${serviceCard('awards', '☆', globalThis.TaqareeriInsights.titles.awards, 'شهادات وفق متوسط التفاعل الدراسي')}
           ${serviceCard('engagement', '◔', 'تفاعل الطلاب', 'إنجاز الواجبات والاختبارات والأنشطة')}
           ${serviceCard('sheets', '☷', 'كشوف متابعة الطلاب', 'كشوف الفصول بأعمدة جاهزة أو مخصصة')}
           ${serviceCard('student-placement', '⇄', 'تسكين الطلاب في الفصول', 'ربط فصول ملف نور بفصول مدرستي')}
@@ -187,11 +194,26 @@
         <section class="service-group" data-tone="admin"><h2>متابعة المعلمين</h2><div class="service-grid">
           ${serviceCard('cumulative', '▥', 'مؤشرات المعلمين التراكمية', 'إحصاءات الفصل الدراسي حسب المعلم والمقرر')}
           ${serviceCard('classroom-visits', '✎', 'التغذية الراجعة والزيارات الصفية', 'سجل الزيارات والملاحظات واستمارات الطباعة')}
+          ${serviceCard('individual', '▤', globalThis.TaqareeriInsights.titles.individual, 'التحضير والرصد والتكاليف والانتظار')}
           ${serviceCard('performance', '▤', 'تقرير أداء المعلمين', 'التحضير وإسناد التكليفات والتصحيح')}
           ${serviceCard('compare-teachers', '▥', 'مقارنة أداء المعلمين', 'مقارنة مؤشرات المعلمين خلال فترة محددة')}
           ${serviceCard('compare-weeks', '↗', 'مقارنة الأسابيع', 'تطور أداء المدرسة من أسبوع إلى آخر')}
         </div></section>
       </div>
+    </dialog>
+    <dialog id="presence-menu" dir="rtl" aria-label="الحضور والغياب" style="width:min(790px,96vw);--ink:#11685e;--wash:#e7f5f1">
+      <header><h1>الحضور والغياب</h1><button type="button">إغلاق</button></header>
+      <div class="body service-list"><div class="service-group" data-tone="admin"><h2>رصد الحصص</h2><div class="service-grid">
+          ${serviceCard('attendance', '✓', 'متابعة رصد حضور الحصص', 'حالة الرصد في الحصص المنتهية')}
+          ${serviceCard('editRoll','✎','تعديل غياب حصة','اختيار التاريخ والفصل والحصة')}
+          ${serviceCard('copyRoll','⇄','تعميم الحضور والغياب','نسخ رصد حصة لبقية حصص الفصل في اليوم نفسه')}
+      </div></div><div class="service-group"><h2>تقارير الغياب</h2><div class="service-grid">
+          ${serviceCard('byStudent','◎','الغياب حسب الطالب','تفاصيل الحصص والتواريخ والمواد')}
+          ${serviceCard('byClass','▦','الغياب حسب الفصل','الطلاب الغائبون وحصص الغياب')}
+      </div></div><div class="service-group"><h2>المعلمون</h2><div class="service-grid">
+          ${serviceCard('coverTeacher','◷','تأمين المعلمين الغائبين','اختيار الغائبين وتوزيع حصص الانتظار')}
+          ${serviceCard('coverReport','▤','تقرير التأمين اليومي','المعلم الغائب والبديل وتوقيع كل حصة')}
+      </div></div></div>
     </dialog>
     <dialog id="schedule-menu" dir="rtl" aria-labelledby="schedule-menu-title">
       <header><h1 id="schedule-menu-title">الجداول</h1><button id="schedule-menu-close" type="button">إغلاق</button></header>
@@ -565,7 +587,7 @@
       current = report;
       summarizeDaily(report);
     } catch (error) {
-      if (!signal.aborted) status.textContent = error.message || 'تعذّر تحميل التقرير.';
+      if (!signal.aborted) status.textContent = globalThis.TaqareeriAlertText(error.message) || 'تعذّر تحميل التقرير.';
     } finally {
       if (controller === active) {
         controller = null;
@@ -597,7 +619,7 @@
         status.textContent = `استكمال قراءة الجداول: ${++done} من ${missing.length}…`;
       });
     } catch (error) {
-      if (!active.signal.aborted) failure = error.message || 'تعذّرت إعادة جلب بعض الجداول.';
+      if (!active.signal.aborted) failure = globalThis.TaqareeriAlertText(error.message) || 'تعذّرت إعادة جلب بعض الجداول.';
     } finally {
       if (controller === active) {
         controller = null;
@@ -626,7 +648,7 @@
     try {
       globalThis.TaqareeriReportWorkbook.download(`تحضير المعلمين - ${date}`,
         [{ label: 'التحضير اليومي', rows: records }], headings, undefined, 'C');
-    } catch (error) { status.textContent = error.message; }
+    } catch (error) { status.textContent = globalThis.TaqareeriAlertText(error.message); }
   }
 
   function pdfContent() {
@@ -780,7 +802,15 @@
     showService(openPlans);
   });
   get('service-schedules').addEventListener('click', () => showService(openScheduleMenu));
-  for (const key of ['attendance', 'teacher-login', 'sheets', 'engagement', 'school-daily']) {
+  const presenceMenu=get('presence-menu');
+  const showPresence=()=>presenceMenu.showModal();
+  presenceMenu.querySelector('button').onclick=()=>presenceMenu.close();
+  get('service-presence').onclick=()=>showService(showPresence);
+  for(const mode of ['attendance','editRoll','copyRoll','byStudent','byClass','coverTeacher','coverReport']){
+    get('service-'+mode).onclick=()=>showService(()=>mode==='attendance'?openSchoolService(mode):
+      globalThis.TaqareeriPresence(getAdminTools(),school,mode),presenceMenu,showPresence);
+  }
+  for (const key of ['teacher-login', 'sheets', 'engagement', 'school-daily']) {
     get('service-' + key).addEventListener('click', () => showService(() => openSchoolService(key)));
   }
   get('schedule-menu-close').addEventListener('click', () => scheduleMenu.close());
@@ -852,6 +882,9 @@
   }));
   let adminTools, teacherInsights, classroomVisits, scheduleTools;
   const getAdminTools = () => adminTools ??= globalThis.TaqareeriAdminTools(shadow, school);
+  for(const key of Object.keys(globalThis.TaqareeriInsights.titles)){
+    get('service-'+key).addEventListener('click',()=>showService(()=>globalThis.TaqareeriInsights.open(key,getAdminTools(),school,openDataCheck,openSchoolService)));
+  }
   for (const key of ['cumulative', 'performance']) {
     get('service-' + key).addEventListener('click', () => showService(() => {
       teacherInsights ??= globalThis.TaqareeriTeacherInsights(getAdminTools(), school);

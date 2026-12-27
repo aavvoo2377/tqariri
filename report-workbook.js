@@ -151,7 +151,7 @@ globalThis.TaqareeriReportWorkbook = (() => {
     button.addEventListener('click', () => {
       if (reference.disabled) return;
       try { exportReport(); }
-      catch (error) { status.textContent = error.message || 'تعذّر إعداد ملف Excel.'; }
+      catch (error) { status.textContent = globalThis.TaqareeriAlertText(error.message) || 'تعذّر إعداد ملف Excel.'; }
     });
     return button;
   }

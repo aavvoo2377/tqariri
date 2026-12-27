@@ -2,7 +2,7 @@
   const noor = 'https://noor.moe.gov.sa';
   const madrasati = 'https://schools.madrasati.sa';
   const routeKey = id => 'noor-placement:' + id;
-  const actions = new Set(['taqareeri:noor:check-connection', 'taqareeri:noor:open-placement', 'taqareeri:noor:pull-roster', 'taqareeri:noor:placement-status']);
+  const actions = new Set(['tq:summary','taqareeri:noor:check-connection', 'taqareeri:noor:open-placement', 'taqareeri:noor:pull-roster', 'taqareeri:noor:placement-status']);
   function inSite(url, origin) {
     try {
       const page = new URL(url);
@@ -26,6 +26,13 @@
   async function handle(message, sender) {
     const tab = sender.tab;
     if (sender.frameId !== 0 || !Number.isInteger(tab?.id)) throw Error('افتح الخدمة من تبويب المنصة مباشرة.');
+    if(message.type==='tq:summary'){
+      if(!inSite(sender.url,madrasati)||!message.scope||!message.school?.trim()) throw Error('تحقق من اسم المدرسة في مدرستي.');
+      const source=await getSource(tab);
+      const reports=await chrome.tabs.sendMessage(source.id,{type:'tq:read-summary',school:message.school,scope:message.scope},{frameId:0});
+      if(!reports||!Object.keys(reports).length) throw Error('أتح ملخص نور أولًا بنفس اسم المدرسة.');
+      return {ok:true,reports};
+    }
     if (message.type === 'taqareeri:noor:check-connection') {
       if (!inSite(sender.url, noor)) throw Error('ابدأ فحص الاتصال من نور.');
       const tabs = await chrome.tabs.query({ url: madrasati + '/*' });

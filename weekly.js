@@ -501,7 +501,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       content = weeklyReportTable(entry, entry ? [entry] : result.entries.filter(item => item.choice.checked));
     }
     try { globalThis.TaqareeriReportWorkbook.downloadTables(reportTitle, content, metadata); }
-    catch (error) { status.textContent = error.message; }
+    catch (error) { status.textContent = globalThis.TaqareeriAlertText(error.message); }
   }
 
   function printWeekly(entry) {

@@ -430,7 +430,7 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     return grades.size === 1 ? grades.values().next().value : '';
   }
 
-  async function readStudentStatistics(schoolId, signal, progress) {
+  async function readStudentStatistics(schoolId, signal, progress, includePoints) {
     if (!schoolId) throw Error(school.schoolAccessMessage);
     const semesterPage = new URL('/SchoolManagmentReports/TeacherDetailsReport/EducationalReports', location.origin);
     semesterPage.searchParams.set('SchoolId', schoolId);
@@ -464,6 +464,11 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
         const name = card.querySelector('h4')?.textContent.trim().replace(/^اسم الطالب\s*[:：]\s*/, '');
         if (!name || !card.querySelector('.progress-bar, .my-2 label')) return [];
         return [{ name, ...studentReportEvidence(card, endpoint), gradeLink: engagementGradeLink(card, endpoint, schoolId),
+          points: includePoints && (() => {
+            const values=new Set([...card.querySelectorAll('[data-excellence-points],label,span,strong')].map(node=>
+              node.getAttribute('data-excellence-points')??clean(node.textContent).replace(/ة/g,'ه').match(/^(?:عدد )?نقاط التميز\s*[:：]\s*(\d+)$/)?.[1]).filter(x=>/^\d+$/.test(x??'')));
+            return values.size===1?Number([...values][0]):null;
+          })(),
           metrics: categories.map(category => metric(card, category)) }];
       });
       const none = /^(?:لا توجد (?:نتائج|بيانات|سجلات)(?: مطابقه)?|لم يتم العثور على (?:نتائج|بيانات))\.?$/.test(
@@ -509,11 +514,11 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     return { ...await readPages(), semester: choice.textContent.trim(), readGrade };
   }
 
-  async function engagement(signal, progress) {
+  async function engagement(signal, progress, includePoints=false) {
     progress('قراءة إحصائيات الطلاب للفصل الدراسي…');
     const schoolId = school.selectedSchoolId() || undefined;
     const [stats, roster] = await Promise.all([
-      readStudentStatistics(schoolId, signal, progress),
+      readStudentStatistics(schoolId, signal, progress, includePoints),
       listStudents(AbortSignal.any([signal, AbortSignal.timeout(35000)]), schoolId, { includeReportIds: true })
         .catch(() => ({ records: [], incomplete: true })),
     ]);
@@ -521,13 +526,14 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     const assignments = matchEngagementClasses(stats.records, byName);
     const ambiguity = await resolveEngagementGrades(stats, byName, assignments, signal, progress);
     if (school.selectedSchoolId() !== schoolId) throw Error('تغيّرت المدرسة أثناء قراءة تفاعل الطلاب.');
-    const notes = new Map();
+    const notes = new Map(), points=new Map();
     const rows = stats.records.map(record => {
       const row = [record.name, assignments.get(record) || unknown, ...record.metrics];
+      if(Number.isFinite(record.points))points.set(row,record.points);
       if (ambiguity.has(record)) notes.set(row, ambiguity.get(record));
       return row;
     });
-    return { groups: groupEngagement(rows), schoolId, notes,
+    return { groups: groupEngagement(rows), schoolId, notes, points,
       note: [stats.semester, stats.incomplete ? 'قُرئ جزء من صفحات الإحصائيات.' : '',
         roster.incomplete || rows.some(row => row[1] === unknown) ? 'بعض الفصول لم تُربط بأسماء الطلاب.' : ''].filter(Boolean).join(' · ') };
   }
@@ -1519,8 +1525,8 @@ globalThis.TaqareeriSchoolServices = (shadow, school, listStudents, studentRepor
     });
     return dialog;
   }
-  return key => {
+  return Object.assign(key => {
     if (!dialogs.has(key)) dialogs.set(key, createDialog(key));
     dialogs.get(key).showModal();
-  };
+  }, {engagement,schoolTime,endedLessons});
 };

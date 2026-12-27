@@ -1,11 +1,11 @@
 // Read-only Noor grade reports. Keep form state scoped to a single dialog session.
 globalThis.TaqareeriGradeReader = ({element, button, clean, key, dialog, results, notify, officialURL,
-  reportIndexURL, menuCommand, destination, sourceDocuments, gradeGrid, display}) => {
+  reportIndexURL, menuCommand, destination, sourceDocuments, gradeGrid, display, analysis}) => {
   const controller = new AbortController();
   const {signal} = controller;
   const area = element('div',null,{class:'report-settings grade-reader'});
   const controls = element('div',null,{class:'report-settings'});
-  const title = element('h2','متابعة الدرجات غير المرصودة');
+  const title = element('h2',analysis?.title || 'متابعة الدرجات غير المرصودة');
   const cancel = button('إيقاف',()=>controller.abort());
   const retry = button('بحث جديد',()=>{ controller.abort(); startAgain(); });
   const startAgain = () => area.dispatchEvent(new Event('restart'));
@@ -197,6 +197,7 @@ globalThis.TaqareeriGradeReader = ({element, button, clean, key, dialog, results
     branch.replaceChildren();
   }
   const run=button('جلب جميع المواد',()=>execute(search));
+  if(analysis?.configure) analysis.configure(controls);
   controls.append(run);
   const binding=element('label','حدّد قائمة الفترة من خيارات نور ');
   const menu=element('select',null,{'aria-label':'قائمة الفترة في نور'});
@@ -434,14 +435,15 @@ globalThis.TaqareeriGradeReader = ({element, button, clean, key, dialog, results
     if(grids.length>1) throw Error('ظهرت عدة جداول طلاب لنفس الاختيار. يلزم التحقق من التغطية.');
     if(!grids.length) throw Error('لم يظهر جدول طلاب قابل للتحقق.');
     if(result.doc.querySelector('[href*="Page$"],[onclick*="Page$"]')) throw Error('الكشف متعدد الصفحات ولم تتأكد تغطيته.');
-    return grids.map(grid=>({...grid,room:room?.text,subject:subject.text}));
+    const names=new Set([...result.doc.querySelectorAll('[data-teacher-name],select[id*="teacher" i] option:checked')].map(n=>clean(n.dataset.teacherName||n.textContent)).filter(n=>n&&!/اختر|الكل|جميع/.test(n)));
+    return grids.map(grid=>({...grid,teacher:names.size===1?[...names][0]:'',room:room?.text,subject:subject.text}));
   }
   async function search(){
     results.querySelector('details')?.remove();
     const text=k=>pickers[k].selectedOptions[0].text;
     const values={term:pickers.term.value,grade:pickers.grade.value,period:pickers.period.value};
     const rooms=[...pickers.room.options].slice(1).filter(o=>!pickers.room.value || o.selected);
-    const failures=[],data=[];
+    const failures=[],data=[],records=[];
     let success=0;
     if(!rooms.length) rooms.push(null);
     if(new Set(rooms.map(o=>key(o?.text))).size!==rooms.length) throw Error('أسماء الفصول متكررة. حدّد فصلًا واحدًا لتفادي دمجها.');
@@ -480,7 +482,9 @@ globalThis.TaqareeriGradeReader = ({element, button, clean, key, dialog, results
         const prepared=await choose(page,'subject',item.value,true);
         if(room) validate(prepared,{room:room.value});
         const grids=await readSubject(prepared,item,room,values);
-        const rows=grids.flatMap(grid=>extract(grid,text('grade')));
+        const batch=[];
+        const rows=grids.flatMap(grid=>extract(grid,text('grade'),batch));
+        records.push(...batch);
         data.push(...rows);
         success++;
       } catch(error){
@@ -492,7 +496,8 @@ globalThis.TaqareeriGradeReader = ({element, button, clean, key, dialog, results
     if(!alive()) return;
     const note=[text('term'),text('period'),text('grade'),...(branchSource?[branch.selectedOptions[0].text]:[]),text('room'),'الكشوف المقروءة: '+success,
       failures.length?'قراءة جزئية · تعذر '+failures.length+' من الكشوف أو الفصول':''].filter(Boolean).join(' · ');
-    if(data.length) display(data,note,failures.length?'warning':'success');
+    if(analysis && records.length) analysis.render(records,note,failures.length>0);
+    else if(data.length) display(data,note,failures.length?'warning':'success');
     else notify(failures.length?'warning':'success',note+' · '+(success?'لم يظهر نقص في البنود المقروءة.':'لم يمكن التحقق من الدرجات.'));
     if(failures.length){
       const list=element('details',null,{class:'report-settings',open:''});
@@ -500,9 +505,9 @@ globalThis.TaqareeriGradeReader = ({element, button, clean, key, dialog, results
       for(const message of failures) list.append(element('p',message));
       results.prepend(list);
     }
-    if(data.length) results.prepend(retry);
+    if(data.length || (analysis && records.length)) results.prepend(retry);
   }
-  function extract(grid,year){
+  function extract(grid,year,batch){
     const labels=grid.headings.map(key);
     const name=labels.findIndex(h=>/^(اسم الطالب(?: الكامل)?|اسم الطالبه|الطالب|الطالبه)$/.test(h));
     const room=labels.findIndex(h=>/^(اسم |رقم )?(الفصل|الشعبه)$/.test(h));
@@ -518,10 +523,13 @@ globalThis.TaqareeriGradeReader = ({element, button, clean, key, dialog, results
     for(const row of grid.rows){
       if(!row[name] || key(row[name])===labels[name] || /^(المجموع|الاجمالي|المتوسط)$/.test(key(row[name]))) continue;
       students++;
-      if(absent>=0 && /^(غ|غائب[هة]?|متغيب[هة]?|غياب)( |$)/.test(key(row[absent]))) continue;
+      const away=absent>=0 && /^(غ|غائب[هة]?|متغيب[هة]?|غياب)( |$)/.test(key(row[absent]));
+      if(away && !analysis) continue;
       const section=room>=0?row[room]:grid.room;
       if(!section || (grid.room && key(section).replace(/^الفصل /,'')!==key(grid.room).replace(/^الفصل /,''))) throw Error('الفصل في الكشف لا يطابق المطلوب.');
       const items=columns.filter(i=>/^(?:|غير مرصود[هة]?|لم يرصد|لم ترصد|لم يتم الرصد|لم يتم رصدها)$/.test(key(row[i]))).map(i=>grid.leafLabels[i] || grid.headings[i]);
+      if(analysis) batch.push(analysis.record(grid,row,labels,columns,year,section,row[name],away,items));
+      if(away) continue;
       if(items.length) rows.push([row[name],year,section,grid.subject,items.length,items.join('\n')]);
     }
     if(!students) throw Error('لم تتأكد صفوف الطلاب.');

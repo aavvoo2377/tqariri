@@ -380,7 +380,7 @@ globalThis.TaqareeriSchoolTimetable = (shadow, school, listSubjectClasses) => {
       logo = url;
       clearLogo.hidden = false;
     } catch (error) {
-      status.textContent = error.message || 'تعذّرت قراءة صورة الشعار.';
+      status.textContent = globalThis.TaqareeriAlertText(error.message) || 'تعذّرت قراءة صورة الشعار.';
     } finally {
       readingLogo = logoInput.disabled = clearLogo.disabled = false;
       refresh();

@@ -268,7 +268,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool, curr
       get('status').textContent = direct ? 'تم جلب كشف نور. اختر لكل فصل مقابله في مدرستي.' : 'قُرئ ملف نور. اختر فصلًا لبدء الربط.';
     } catch (error) {
       if (generation !== fileGeneration) return;
-      get('status').textContent = error.message || (direct ? 'تعذّر جلب كشف نور.' : 'تعذّرت قراءة الملف.');
+      get('status').textContent = globalThis.TaqareeriAlertText(error.message) || (direct ? 'تعذّر جلب كشف نور.' : 'تعذّرت قراءة الملف.');
     } finally {
       if (generation === fileGeneration) {
         reading = false;
@@ -547,7 +547,7 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool, curr
     try {
       globalThis.TaqareeriReportWorkbook.downloadTables('تقرير تسكين الطلاب في الفصول', get('classes').closest('table'),
         [...get('counts').children].map(badge => ['الملخص', badge.textContent]), [noor, review].filter(sheet => sheet.rows.length));
-    } catch (error) { get('status').textContent = error.message; }
+    } catch (error) { get('status').textContent = globalThis.TaqareeriAlertText(error.message); }
   });
   return async (direct = false) => {
     if (!dialog.open) dialog.showModal();

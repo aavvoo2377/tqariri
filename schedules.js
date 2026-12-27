@@ -296,7 +296,7 @@ globalThis.TaqareeriSchedules = (shadow, school, listSubjectClasses, listClasses
       status.textContent = `${teachers.length} معلّم · تمت قراءة ${total - unread} من ${total} جدولًا يوميًا${incomplete}${missingSubjects ? ' · لم يظهر اسم المادة في بعض الحصص' : ''}`;
       printButton.disabled = total === unread;
     } catch (error) {
-      if (!signal.aborted) status.textContent = error.message || `تعذّر جلب ${reportTitle}.`;
+      if (!signal.aborted) status.textContent = globalThis.TaqareeriAlertText(error.message) || `تعذّر جلب ${reportTitle}.`;
     } finally {
       if (active === operation) {
         active = null;

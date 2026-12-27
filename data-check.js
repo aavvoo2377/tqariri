@@ -1084,6 +1084,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
   }
 
   return Object.assign(() => dialog.showModal(), {
+    collect,
     async listPlacementClasses(signal) {
       const result = await discoverRecords('classes', signal, 'placement');
       const byId = new Map();
