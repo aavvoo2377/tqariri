@@ -277,7 +277,7 @@ globalThis.TaqareeriPresence = (() => {
     }
     // The dated classroom schedule is authoritative for the attendance link.
     // Never derive a period from the position of a cell (breaks and gaps vary).
-    function classLinks(row,date){
+    function classLinks(row,date,onApproval){
       const links=new Map();
       const normalizeTitle=s=>clean(s).replace(/^الحصة\s*/,'').replace(/[أإآ]/g,'ا');
       const headings=[...row.closest('table').rows].find(r=>r.cells.length===row.cells.length&&
@@ -288,7 +288,11 @@ globalThis.TaqareeriPresence = (() => {
         if(clean(cell.textContent)||cell.querySelector('a[href*="AttendStudents" i]'))position++;
         const title=normalizeTitle(headings?.cells[cell.cellIndex]?.textContent);
         const index=school.ordinals?.findIndex(n=>normalizeTitle(n)===title)??-1;
-        if(cell.querySelector('.btn-review-request')||/بانتظار/.test(clean(cell.textContent)))continue;
+        if(cell.querySelector('.btn-review-request')||/بانتظار/.test(clean(cell.textContent))){
+          if(cell.querySelector('.btn-review-request')||/بانتظار\s*(?:ال)?موافق/.test(clean(cell.textContent)))
+            onApproval?.(String(index<0?position:index+1),cell);
+          continue;
+        }
         for(const anchor of cell.querySelectorAll('a[href*="/AttendStudents/" i]')){
           const href=anchor.getAttribute('href');
           const action=href.match(/\/AttendStudents\/(View|IndexDirector)(?:[/?]|$)/i)?.[1];
@@ -548,10 +552,15 @@ globalThis.TaqareeriPresence = (() => {
     async function directorPath(l,signal){
       if(l.classLink&&!l.attendance)return l.classLink;
       const views=new Set();
+      let needsApproval=false;
       const {classRoomId,lectureId,IdSchedule}=l.roll;
       try{
         const row=await classRow(l.date,signal,classRoomId);
-        const available=classLinks(row,l.date);
+        const available=classLinks(row,l.date,(slot,cell)=>{
+          const ids=[...cell.querySelectorAll('a[href*="/AttendStudents/" i]')].map(a=>
+            [...new URL(a.getAttribute('href'),location.origin).searchParams].find(([k])=>k.toLowerCase()==='idschedule')?.[1]).filter(Boolean);
+          if(ids.length&&IdSchedule?ids.includes(String(IdSchedule)):slot===lectureId)needsApproval=true;
+        });
         const exact=available.filter(link=>
           (!link.slot||link.slot===lectureId)&&
           (link.slot===lectureId||link.id&&link.id===IdSchedule));
@@ -571,6 +580,7 @@ globalThis.TaqareeriPresence = (() => {
           .map(a=>a.getAttribute('href')));
         if(links.size===1)return [...links][0];
       }
+      if(needsApproval)throw new Error('تحتاج موافقة');
       return null;
     }
     async function director(l,signal){
@@ -816,6 +826,7 @@ globalThis.TaqareeriPresence = (() => {
       const line=()=>el('div',null,{class:'rc-line'});
       const tag=text=>el('span',text,{class:'rc-tag'});
       const warning=text=>el('div',text,{class:'rc-warn'});
+      const reasonCell=text=>text==='تحتاج موافقة'?warning(text):text;
       const message=e=>globalThis.TaqareeriAlertText(e.message)||'تعذرت القراءة';
       let done=0;
       async function loadSource(g,source,signal){
@@ -997,7 +1008,7 @@ globalThis.TaqareeriPresence = (() => {
           for(const pending of [false,true]){
             const rows=items.filter(x=>!!x.pending===pending);
             if(rows.length)container.append(warning((pending?'تعذّر تأكيد الرصد':'لم يتم الحفظ')+' · '+rows.length),
-              ui.table(['الفصل','الحصة','المادة أو المعلم','السبب'],rows.map(({g,l,error})=>[g.name,l.roll.lectureId,l.subject||l.teacher,error])));
+              ui.table(['الفصل','الحصة','المادة أو المعلم','السبب'],rows.map(({g,l,error})=>[g.name,l.roll.lectureId,l.subject||l.teacher,reasonCell(error)])));
           }
           if(items.some(x=>x.pending?.accepted))container.append(el('p','الحصص التي قبلت مدرستي طلب حفظها ستُراجع من الكشف المحدّث دون إعادة إرسالها.'));
           if(items.length)container.append(btn('إعادة المحاولة للحصص المتعثرة فقط',()=>{
@@ -1005,7 +1016,7 @@ globalThis.TaqareeriPresence = (() => {
             prepare(items);
           },true));
         };
-        if(failed.length&&plans.length)panel.append(warning('حصص مستبعدة من الحفظ · '+failed.length),ui.table(['الفصل','الحصة','السبب'],failed.map(x=>[x.g.name,x.l.roll.lectureId,x.error])));
+        if(failed.length&&plans.length)panel.append(warning('حصص مستبعدة من الحفظ · '+failed.length),ui.table(['الفصل','الحصة','السبب'],failed.map(x=>[x.g.name,x.l.roll.lectureId,reasonCell(x.error)])));
         else if(failed.length)showFailures(panel,failed);
         const same=selected.length-failed.length-plans.length;
         if(same)panel.append(el('p','حصص مطابقة دون تغيير · '+same));
