@@ -358,6 +358,7 @@
   }
 
   function rowNote(row) {
+    if (row.coveredAbsence) return 'معلم غائب هذا اليوم';
     if (row.scheduleMissing) return noSchedule;
     return row.error || (row.periods.some((lesson, index) => lesson && !school.breakPeriod(row, index)) ? '' : noSchedule);
   }
@@ -419,6 +420,32 @@
     }
   }
 
+  async function checkDailyAbsences(report, signal, indices = report.rows.keys(), lookup) {
+    const queue = [...indices].filter(i => rowNote(report.rows[i]) === noSchedule);
+    if (!report.scope || !queue.length) return;
+    status.textContent = 'جارٍ التحقق من سجل الانتظار…';
+    const verify = () => {
+      signal.throwIfAborted();
+      if (report.scope !== school.selectedSchoolId()) throw Error('تغيّرت المدرسة. أعد جلب التقرير.');
+    };
+    async function worker() {
+      while (queue.length) {
+        const i = queue.shift();
+        verify();
+        let covered;
+        try {
+          covered = lookup ? (await lookup(report.teachers[i], [report.date])).has(report.date) : await globalThis.TaqareeriCover.hasWaitingCover(report.scope, report.teachers[i], report.date, signal, verify);
+        } catch {
+          verify();
+          continue;
+        }
+        verify();
+        if (covered) updateRow(report, { ...report.rows[i], coveredAbsence: true, error: '', dateUnconfirmed: false }, i);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+  }
+
   function drawCounts(rows, target = counts) {
     const totals = { async: 0, sync: 0, prepared: 0, unprepared: 0 };
     let empty = 0;
@@ -454,6 +481,12 @@
     badge.className = 'badge no-schedule';
     badge.textContent = `معلمون بلا جدول: ${empty}`;
     target.append(badge);
+    const absent = rows.filter(row => row?.coveredAbsence).length;
+    if (absent) {
+      const label = badge.cloneNode(false);
+      label.textContent = `معلمون غائبون: ${absent}`;
+      target.append(label);
+    }
     target.hidden = false;
   }
 
@@ -555,7 +588,7 @@
       signal.throwIfAborted();
       const rosterStatus = roster.cached ? 'قائمة المعلمين من الجلب السابق'
         : `جلب قائمة المعلمين في ${((performance.now() - start) / 1000).toFixed(2)} ثانية`;
-      const report = { date, teachers: roster.teachers, rows: Array(roster.teachers.length), size: 7, excluded: new Set(),
+      const report = { date, scope: school.selectedSchoolId(), teachers: roster.teachers, rows: Array(roster.teachers.length), size: 7, excluded: new Set(),
         rosterStatus, incomplete: roster.incomplete, elapsedMs: 0 };
       const { rows } = report;
       let done = 0;
@@ -568,6 +601,7 @@
       }
       get('table').hidden = false;
       status.textContent = `${rosterStatus} · جاري قراءة جداول ${roster.teachers.length} معلّم…`;
+      const lookupAbsences = globalThis.TaqareeriCover?.absenceLookup?.(school, report.scope, signal);
       await school.readDay(roster.teachers, date, signal, (row, index) => {
         if (signal.aborted) return;
         if (rows[index]) retried += 1;
@@ -579,7 +613,8 @@
       }, total => {
         retryTotal = total;
         status.textContent = `جاري إعادة المحاولة لـ ${total} جدولًا…`;
-      }, { verifyPeriodCount: true });
+      }, { verifyPeriodCount: true, lookupAbsences });
+      await checkDailyAbsences(report, signal, rows.keys(), lookupAbsences);
       report.elapsedMs = performance.now() - start;
       const names = new Set(report.rows.map(row => row?.schoolName).filter(Boolean));
       get('daily-school').value = roster.schoolName || (names.size === 1 ? [...names][0] : '');
@@ -618,6 +653,7 @@
         updateRow(report, row, missing[index]);
         status.textContent = `استكمال قراءة الجداول: ${++done} من ${missing.length}…`;
       });
+      await checkDailyAbsences(report, active.signal, missing);
     } catch (error) {
       if (!active.signal.aborted) failure = globalThis.TaqareeriAlertText(error.message) || 'تعذّرت إعادة جلب بعض الجداول.';
     } finally {

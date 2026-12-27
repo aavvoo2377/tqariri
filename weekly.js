@@ -346,7 +346,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       let rowPrepared = 0;
       let unavailable = 0;
       const preparation = { sync: 0, async: 0 };
-      const withoutLessons = row.days.every(day => day.holiday || day.empty || day.scheduleMissing);
+      const withoutLessons = !row.days.some(day => day.coveredAbsence) && row.days.every(day => day.holiday || day.empty || day.scheduleMissing);
       for (const day of row.days) {
         const cell = line.insertCell();
         if (day.holiday) {
@@ -357,7 +357,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
         }
         if (day.empty || day.scheduleMissing) {
           cell.className = 'no-schedule';
-          cell.textContent = 'بلا حصص';
+          cell.textContent = day.coveredAbsence ? 'معلم غائب هذا اليوم' : 'بلا حصص';
           continue;
         }
         if (day.error) {
@@ -442,7 +442,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       dayHeading.className = 'weekly-detail-day';
       dayHeading.append(heading);
 
-      const note = day.holiday || ((day.empty || day.scheduleMissing) ? 'بلا حصص'
+      const note = day.holiday || (day.coveredAbsence && 'معلم غائب هذا اليوم') || ((day.empty || day.scheduleMissing) ? 'بلا حصص'
         : day.error ? 'تعذّرت قراءة الجدول' : !day.periods.some(Boolean) ? 'بلا حصص' : '');
       if (note) {
         const cell = body.insertRow().insertCell();
@@ -617,6 +617,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
       let retryDone = 0;
       setStage(1, 10);
       status.textContent = `${rosterStatus} · جاري قراءة جداول ${roster.teachers.length} معلّم…`;
+      const lookupAbsences = !plan && globalThis.TaqareeriCover?.absenceLookup?.(school, assignmentSchool, signal);
       const rows = await school.readWeek(roster.teachers, teachingDates, signal, (_, teacher, day) => {
         const key = `${teacher}:${day}`;
         if (retries && processed.has(key)) retryDone += 1;
@@ -629,7 +630,7 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
         retries = total;
         status.textContent = `جاري إعادة محاولة ${total} من جداول الأيام…`;
       }, { maxOpenSchedules: 4, verifySelectedDate: plan, matchCalendarSlots: plan, useCalendarSchedule: plan,
-        directCalendar: true, requirePreparation: !plan,
+        directCalendar: true, requirePreparation: !plan, lookupAbsences,
         identifyComponents: (comprehensive?.read ?? globalThis.TaqareeriWeeklyComponents)?.lessonIdentifiers, includeSubjects: true });
       if (teachingDates.length !== dates.length) {
         for (const row of rows) {
@@ -644,6 +645,10 @@ globalThis.TaqareeriWeekly = (shadow, school, comprehensive, listSubjectClasses)
         day.periods = periods;
       }
 
+      if (!plan && globalThis.TaqareeriCover?.markWeek) {
+        status.textContent = 'جارٍ التحقق من أيام الانتظار…';
+        await globalThis.TaqareeriCover.markWeek(school, roster.teachers, rows, dates, signal, lookupAbsences);
+      }
       const readComponents = () => {
         setStage(2, 70);
         return comprehensive.read(rows, signal, (done, total) => {

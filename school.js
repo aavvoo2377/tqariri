@@ -1316,7 +1316,7 @@ globalThis.TaqareeriSchool = (() => {
     });
   }
 
-  async function readDay(teachers, date, signal, onRow, onRetry, { allowUnknownPreparation = false, verifyPeriodCount = false } = {}) {
+  async function readDay(teachers, date, signal, onRow, onRetry, { allowUnknownPreparation = false, verifyPeriodCount = false, lookupAbsences } = {}) {
     signal.throwIfAborted();
     const rows = [];
     async function collect(index, retry, requestSignal = signal) {
@@ -1332,6 +1332,14 @@ globalThis.TaqareeriSchool = (() => {
       const scope = calendarScope(teacher);
       if (!scope) return;
       const result = await readCalendarDay(teacher, scope, date, signal);
+      if (result?.empty && lookupAbsences) {
+        const covered = await lookupAbsences(teacher, [date]);
+        if (covered.has(date)) {
+          rows[index] = { ...result, coveredAbsence: true };
+          onRow(rows[index], index);
+        }
+        return;
+      }
       if (!result || result.empty || (!allowUnknownPreparation && result.periods.some(lesson => lesson?.state === 'scheduled'))) return;
       rows[index] = result;
       onRow(result, index);
@@ -1379,7 +1387,7 @@ globalThis.TaqareeriSchool = (() => {
   async function readWeek(teachers, dates, signal, onDay, onRetry, {
     includeSubjects = false, identifyComponents, maxOpenSchedules = scheduleQueueSize, verifySelectedDate = false,
     matchCalendarSlots = verifySelectedDate, useCalendarSchedule = false, directCalendar = useCalendarSchedule,
-    requirePreparation = false, retryDays,
+    requirePreparation = false, retryDays, lookupAbsences,
   } = {}) {
     const rows = teachers.map(teacher => ({ name: teacher.name, days: Array(dates.length).fill(null) }));
     let deadline;
@@ -1445,7 +1453,12 @@ globalThis.TaqareeriSchool = (() => {
             publish(rows[index], index, day, result);
           }
         }
-        if (hasLessons) for (const [day, result] of emptyDays) publish(rows[index], index, day, result);
+        const covered = lookupAbsences && emptyDays.size
+          ? await lookupAbsences(teacher, [...emptyDays.keys()].map(day => dates[day])) : null;
+        for (const [day, result] of emptyDays) {
+          if (covered?.has(dates[day])) publish(rows[index], index, day, { ...result, coveredAbsence: true });
+          else if (hasLessons) publish(rows[index], index, day, result);
+        }
       });
     }
     const remaining = initial.map(index => [index, days.filter(day => !rows[index].days[day])]).filter(([, days]) => days.length);

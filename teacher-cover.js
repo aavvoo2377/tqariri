@@ -107,12 +107,18 @@ globalThis.TaqareeriCover = (() => {
       catch{throw Error('لم يصل رد النشر. راجع سجل عدم التوافر قبل إعادة المحاولة.');}
       requireMatch(result?.success===true,result?.message||'لم تؤكد مدرستي النشر.');
     }
-    async function records(signal){
+    async function records(signal,requested=[date],onlyWaiting=false){
+      const confirmed=new Set();
       const found=new Map();
       let pages=1;
-      const hijri=new Intl.DateTimeFormat('en-u-ca-islamic-umalqura',{year:'numeric',month:'numeric',day:'numeric',timeZone:'UTC'}).formatToParts(new Date(date+'T12:00Z'));
+      const calendar=new Intl.DateTimeFormat('en-u-ca-islamic-umalqura',{year:'numeric',month:'numeric',day:'numeric',timeZone:'UTC'});
       const key=parts=>parts.map(Number).join('-');
-      const dates=[key(date.split('-')),key(['year','month','day'].map(k=>hijri.find(p=>p.type===k).value))];
+      const dates=new Map();
+      for(const day of requested){
+        const hijri=calendar.formatToParts(new Date(day+'T12:00Z'));
+        dates.set(key(day.split('-')),day);
+        dates.set(key(['year','month','day'].map(k=>hijri.find(p=>p.type===k).value)),day);
+      }
       for(let page=1;page<=pages;page++){
         const res=await request(endpoint('GetTeacherStatus',{page}),signal,{...ids,page,pageNumber:page});
         const table=doc(res);
@@ -127,14 +133,20 @@ globalThis.TaqareeriCover = (() => {
           const stamp=raw.match(/(\d{1,4})[./-](\d{1,2})[./-](\d{1,4})/);
           requireMatch(stamp&&id,'لم يتأكد تاريخ سجل التأمين.');
           const parts=stamp.slice(1);
-          if(!dates.includes(key(parts[0].length===4?parts:parts.reverse())))continue;
+          const recordDay=dates.get(key(parts[0].length===4?parts:parts.reverse()));
+          if(!recordDay)continue;
           const time=raw.replace(stamp[0],'').trim();
           const alt=cells[1];
           requireMatch(alt,'اسم البديل غير متاح.');
-          found.set(id,[teacher.name,alt,row.dataset.lectureId||time||'—',row.dataset.classroomName||row.querySelector('[data-classroom-name]')?.dataset.classroomName||'—',cells[3],cells[2]||'—','']);
+          if(onlyWaiting){
+            if(norm(cells[2])==='انتظار'&&/\p{L}/u.test(alt))confirmed.add(recordDay);
+            if(confirmed.size===requested.length)return confirmed;
+            continue;
+          }
+          found.set(recordDay+id,{recordDay,values:[teacher.name,alt,row.dataset.lectureId||time||'—',row.dataset.classroomName||row.querySelector('[data-classroom-name]')?.dataset.classroomName||'—',cells[3],cells[2]||'—','']});
         }
       }
-      return [...found.values()];
+      return onlyWaiting?confirmed:[...found.values()];
     }
     return {prepare,validate,publish,records,scheduleSlots};
   }
@@ -178,7 +190,7 @@ globalThis.TaqareeriCover = (() => {
           verify();signal.throwIfAborted();
           try{
             const api=service(scope,t,day,verify);
-            const records=await api.records(signal);
+            const records=(await api.records(signal)).map(item=>item.values);
             for(const record of records){record.teacher=t;rows.push(record);}
             const needs=r=>r[3]==='—'||!/^\d+$/.test(r[2]);
             if(records.some(needs)){
@@ -330,7 +342,59 @@ globalThis.TaqareeriCover = (() => {
       }
     }
   }
-  return function cover(ui,school,p,scope,verify,mode){
+  async function waitingDays(scope,teacher,dates,signal,verify){
+    return service(scope,teacher,dates[0],verify).records(signal,dates,true);
+  }
+  // Keep only date flags for this run. Never share them across schools or refreshes.
+  function absenceLookup(school,scope,signal){
+    if(!scope)return;
+    const checked=new Map();
+    function verify(){
+      signal.throwIfAborted();
+      requireMatch(scope===school.selectedSchoolId(),'تغيّرت المدرسة. أعد جلب التقرير.');
+    }
+    return async (teacher,dates)=>{
+      verify();
+      if(!checked.has(teacher))checked.set(teacher,new Map());
+      const known=checked.get(teacher);
+      const pending=dates.filter(date=>!known.has(date));
+      if(pending.length){
+        const found=await waitingDays(scope,teacher,pending,signal,verify).catch(()=>new Set());
+        verify();
+        for(const date of pending)known.set(date,found.has(date));
+      }
+      return new Set(dates.filter(date=>known.get(date)));
+    };
+  }
+  async function hasWaitingCover(scope,teacher,date,signal,verify){
+    return (await waitingDays(scope,teacher,[date],signal,verify)).has(date);
+  }
+  async function markWeek(school,teachers,rows,dates,signal,lookup){
+    const scope=school.selectedSchoolId();
+    if(!scope)return;
+    const verify=()=>{
+      signal.throwIfAborted();
+      requireMatch(scope===school.selectedSchoolId(),'تغيّرت المدرسة. أعد جلب التقرير.');
+    };
+    let cursor=0;
+    async function worker(){
+      while(cursor<rows.length){
+        const index=cursor++,row=rows[index];
+        const pending=row.days.flatMap((day,i)=>!day.coveredAbsence&&!day.holiday&&(day.empty||day.scheduleMissing)&&!day.periods.some(Boolean)?[i]:[]);
+        if(!pending.length)continue;
+        verify();
+        let confirmed;
+        try{confirmed=await (lookup||absenceLookup(school,scope,signal))(teachers[index],pending.map(i=>dates[i]));}
+        catch{verify();continue;}
+        verify();
+        for(const i of pending)if(confirmed.has(dates[i])){
+          row.days[i]={...row.days[i],coveredAbsence:true,empty:true,error:'',dateUnconfirmed:false};
+        }
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(4,rows.length)},worker));
+  }
+  function cover(ui,school,p,scope,verify,mode){
     if(mode==='coverReport')return report(ui,school,p,scope,verify);
     const {controls,status,results}=p,{element:el,button:btn}=ui;
     function published(target,message){
@@ -508,5 +572,6 @@ globalThis.TaqareeriCover = (() => {
       go.disabled=false;
       status.textContent=roster.incomplete?'قراءة قائمة المعلمين جزئية.':'اختر التاريخ والمعلم لعرض الحصص.';
     });
-  };
+  }
+  return Object.assign(cover,{hasWaitingCover,markWeek,absenceLookup});
 })();

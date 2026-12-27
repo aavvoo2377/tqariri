@@ -225,10 +225,11 @@ globalThis.TaqareeriComprehensive = shadow => {
     }
   }
 
-  function renderTeachers(target, rows, details) {
+  function renderTeachers(target, rows, details, dayNames) {
     const teachers = rows.map(row => ({
       ...row,
       ...summarize(row.days.flatMap(lessonFacts), details),
+      absentDays: row.days.flatMap((day,i) => day.coveredAbsence ? [dayNames[i]] : []),
       missingDays: row.days.filter(day => day.error && !day.empty).length,
       noSchedule: row.days.some(day => !day.holiday) && row.days.every(day => day.holiday || day.empty),
     })).sort((first, second) => first.name.localeCompare(second.name, 'ar'));
@@ -244,9 +245,10 @@ globalThis.TaqareeriComprehensive = shadow => {
     teachers.forEach((teacher, index) => {
       const line = table.tBodies[0].insertRow();
       cell(line, index + 1);
-      cell(line, teacher.name, { heading: true });
+      const absence = teacher.absentDays.length ? 'معلم غائب هذا اليوم · ' + teacher.absentDays.join('، ') : '';
+      cell(line, teacher.name + (absence && !teacher.noSchedule ? ' — ' + absence : ''), { heading: true });
       if (teacher.noSchedule || teacher.missingDays === teacher.days.filter(day => !day.holiday).length) {
-        cell(line, teacher.noSchedule ? noSchedule : 'تعذّرت قراءة جداول الأسبوع', {
+        cell(line, teacher.noSchedule ? (absence || noSchedule) : 'تعذّرت قراءة جداول الأسبوع', {
           colspan: scheduleColumns.length + fields.length,
           className: teacher.noSchedule ? 'no-schedule' : 'missing-component',
         });
@@ -258,7 +260,7 @@ globalThis.TaqareeriComprehensive = shadow => {
       teacher.values.forEach(value => reported(line, value.total,
         { partial: value.missing > 0 || teacher.missingDays > 0, unavailable: value.missing > 0 && !value.known }));
     });
-    return teachers.filter(teacher => teacher.noSchedule).length;
+    return teachers.filter(teacher => teacher.noSchedule && !teacher.absentDays.length).length;
   }
 
   function renderRatios(target, dayNames, days, week) {
@@ -336,7 +338,7 @@ globalThis.TaqareeriComprehensive = shadow => {
     }
     renderLegend(target);
     renderOverview(target, dayNames, days);
-    const empty = renderTeachers(target, rows, details);
+    const empty = renderTeachers(target, rows, details, dayNames);
     renderRatios(target, dayNames, days, weekStats);
     renderSubjects(target, lessons);
     counts.replaceChildren();
