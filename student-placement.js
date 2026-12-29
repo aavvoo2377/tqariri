@@ -120,8 +120,12 @@ globalThis.TaqareeriStudentPlacement = (shadow, listClasses, currentSchool, curr
     for (const group of groups.values()) {
       if (!mappings.has(group.key)) warnings.push(`${group.title} · ${group.students.length} طالبًا بلا ربط`);
     }
-    for (const result of outcomes.values()) {
-      for (const student of result.review ?? []) warnings.push(`${student.name} · ${result.reasons?.get(student.id) ?? result.reason}`);
+    for (const [url, result] of outcomes) {
+      const room = classes.find(c => c.url.href === url);
+      for (const student of result.review ?? []) {
+        const title = room?.name || [student.grade, student.section].join(' – ');
+        warnings.push([student.name, title, result.reasons?.get(student.id) ?? result.reason].join(' · '));
+      }
     }
     const list = get('review').querySelector('ul');
     list.replaceChildren(...warnings.map(warning => {

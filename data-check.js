@@ -445,7 +445,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
   function studentClassValues(root, display = false) {
     if (!root) return [];
     const values = [];
-    const isLabel = text => classroomLabel.test(normalize(text).replace(/\s*[:：*]\s*$/, ''));
+    const isLabel = text => classroomLabel.test(normalize(String(text ?? '').replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')).replace(/\s*[:：*]\s*$/, ''));
     const table = root.matches?.('tr') ? root.closest('table') : null;
     const headers = table?.tHead?.rows[0]?.cells ?? table?.rows[0]?.cells;
     if (headers && headers.length === root.cells.length && [...headers].every(cell => cell.colSpan === 1 && cell.rowSpan === 1)
@@ -467,7 +467,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
         }
       }
     }
-    for (const element of root.querySelectorAll('dd, dt, li, p, div, span, strong, b, label, td, th')) {
+    for (const element of root.querySelectorAll('dd, dt, li, p, div, span, strong, b, label, td, th, small')) {
       const text = display ? element.textContent.trim() : normalize(element.textContent);
       const separator = text.search(/[:：]/);
       if (separator >= 0 && isLabel(text.slice(0, separator))) {
@@ -537,7 +537,14 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     const keys = labelledStudentIdentities(row, heading);
     const classroom = displayedStudentClass(row);
     const record = { key: keys.size === 1 ? keys.values().next().value : '', classroom: classroom || (listedClass === false ? 'بلا فصل' : '') };
-    if (includeReportIds) record.studentIds = studentReportIds(row, source);
+    if (includeReportIds) {
+      record.studentIds = studentReportIds(row, source);
+      // An empty field or a default select is not an explicit unassignment.
+      if (listedClass === false && !studentClassValues(row, true).some(v => v && unassignedClass.test(normalize(v)))) {
+        record.listedClass = null;
+        record.classroom = '';
+      }
+    }
     return record;
   }
 
@@ -709,6 +716,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
         }
       }
       for (const { doc: pageDoc, url: pageUrl } of snapshots) {
+        const studentCards = new WeakSet();
         const pageControls = loginRoster ? [...pageDoc.querySelectorAll(controls + ', button, [role="button"]')]
           .filter(control => control.matches(controls) || control.closest(pagination)) : pageDoc.querySelectorAll(controls);
         for (const control of pageControls) {
@@ -764,13 +772,25 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
             || [...row?.querySelectorAll('td') ?? []].find(cell => /\p{L}/u.test(cell.textContent))?.textContent;
           const name = loginRoster || classroomStudents === 'placement' ? label?.replace(/\s+/g, ' ').trim() : normalize(label);
           if (name) {
+            // A single student card can contain both edit and details links.
+            if (loginRoster?.includeReportIds && row) {
+              if (studentCards.has(row)) continue;
+              studentCards.add(row);
+            }
             if (forPlans) {
-              if (classSchedule || !records.has(name)) records.set(name, { name, url: classSchedule ? target : null });
+              const record = records.get(name) ?? { name, url: null };
+              if (classSchedule) record.url = target;
+              else record.rosterUrl = target;
+              records.set(name, record);
               continue;
             }
             const listedClass = group === 'students' ? studentClass(row) : null;
             const studentData = loginRoster ? loginStudent(row, heading, listedClass, target, loginRoster.includeReportIds)
               : group === 'students' ? { identities: labelledStudentIdentities(row, heading, { audit: true }), classroom: displayedStudentClass(row) } : {};
+            if (loginRoster?.includeReportIds && studentData.key === '') {
+              const native = nativeProfileIdentities(row);
+              if (native.size === 1) studentData.key = native.values().next().value;
+            }
             records.set(target.href, { name, url: target, listedClass, ...studentData });
           }
         }
@@ -814,7 +834,50 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
 
   const classNameKey = name => normalize((name ?? '').split(/\s+[-–—]\s+/).at(-1)).replace(/[^\p{L}\p{N}]/gu, '');
 
-  async function classIdentityEntries(url, signal) {
+  // Read only the ambiguous cards. Identifiers stay in this collection pass.
+  async function examEvidence(pending, classes, signal) {
+    const limited = AbortSignal.any([signal, AbortSignal.timeout(25000)]);
+    async function visit(items, fn) {
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(items.length, 4) }, async () => {
+        while (next < items.length && !limited.aborted) {
+          try { await fn(items[next++]); } catch { signal.throwIfAborted(); }
+        }
+      }));
+      signal.throwIfAborted();
+    }
+    await visit(pending.filter(s => s.url && (!s.key || !s.classroom)), async s => {
+      const doc = await read(s.url, limited, '', true, true, true);
+      const keys = new Set([...(formFields(doc, true).get(identityField) ?? []), ...nativeProfileIdentities(doc)]
+        .map(normalize).filter(labelledIdentity));
+      if (keys.size > 1 || (keys.size && s.key && !keys.has(s.key))) {
+        s.conflict = true;
+        return;
+      }
+      s.key ||= keys.values().next().value;
+      const ids = studentReportIds(doc.body, s.url);
+      if (ids.length === 1) s.studentIds = [...new Set([...s.studentIds, ...ids])];
+      const classroom = displayedStudentClass(doc);
+      if (classroom) s.profileRoom = classroom;
+      else if (studentClassValues(doc, true).some(value => value && unassignedClass.test(normalize(value)))) s.profileRoom = 'بلا فصل';
+    });
+    const entries = [];
+    if (!pending.some(s => s.key || s.studentIds.length) || limited.aborted) return entries;
+    let rooms = classes.filter(c => c.rosterUrl).map(c => ({ name: c.name, url: c.rosterUrl }));
+    if (rooms.length < classes.length || !rooms.length) {
+      try {
+        const more = await discoverRecords('classes', limited, true);
+        for (const c of more.records) if (!rooms.some(r => r.url.pathname === c.url.pathname)) rooms.push(c);
+      } catch { signal.throwIfAborted(); }
+    }
+    await visit(rooms, async room => {
+      const rows = await classIdentityEntries(room.url, limited, true);
+      for (const row of rows) entries.push({ ...row, classroom: room.name });
+    });
+    return entries;
+  }
+
+  async function classIdentityEntries(url, signal, forExams = false) {
     const pages = new Map([[url.href, url]]);
     const seen = new Set();
     const entries = [];
@@ -822,16 +885,21 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
       const [href, page] = pages.entries().next().value;
       pages.delete(href);
       seen.add(href);
-      const doc = await read(page, signal, '', true);
+      const doc = await read(page, signal, '', true, false, forExams);
       for (const row of doc.querySelectorAll('tbody tr, .card, .box, [data-student-name]')) {
         const heading = row.closest('table')?.tHead?.rows[0];
         const identities = labelledStudentIdentities(row, heading, { audit: true, includeStudentNumber: true });
-        if (identities.size !== 1) continue;
+        if (identities.size > 1 || (!forExams && !identities.size)) continue;
         const nameIndex = [...heading?.cells ?? []].findIndex(cell => /^(?:اسم الطالب|الاسم(?: الكامل)?)$/.test(normalize(cell.textContent)));
         const name = normalize(row.dataset.studentName || row.cells?.[nameIndex]?.textContent
           || row.querySelector('[data-name], .card-title, h3, h4, h5, h6, strong')?.textContent);
         const ids = new Set([...row.querySelectorAll('a[href]')].map(control => link(control, page))
           .filter(target => target && routes.students.test(target.pathname)).map(studentLinkId).filter(Boolean));
+        if (forExams) {
+          const studentIds = studentReportIds(row, page);
+          if (studentIds.length || identities.size) entries.push({ name, studentIds, key: identities.values().next().value });
+          continue;
+        }
         if (ids.size > 1) continue;
         entries.push({ name, studentId: ids.values().next().value, identity: identities.values().next().value });
       }
@@ -1101,6 +1169,7 @@ globalThis.TaqareeriDataCheck = (shadow, school) => {
     listPlanClasses: signal => discoverRecords('classes', signal, false, null, true),
     listSubjectClasses,
     listLoginStudents,
+    examEvidence,
     studentReportEvidence(root, source) {
       return { studentIds: studentReportIds(root, source), classroom: displayedStudentClass(root) };
     },

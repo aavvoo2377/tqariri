@@ -1008,7 +1008,10 @@ globalThis.TaqareeriSchool = (() => {
           if(seen.has(slot)){periods[slot-1]=null;continue;}
           seen.add(slot);
           const stamp=String(row.start||data.TimeTable[table.indexOf(row)].StartTime||'').replace(/^.*T(?=\d{1,2}:)/,'').replace(/\.\d+$/,'');
-          periods[slot-1]={startMinutes:startMinutes(stamp),classroom:classroomValue(String(row.classroom||'')),
+          const raw=data.TimeTable[table.indexOf(row)];
+          periods[slot-1]={classRoomId:String(row.classroomId??''),subjectId:row.subjectId,
+            assignmentId:raw[Object.keys(raw).find(key=>/^class(?:room|romm)teacherid$/i.test(key))],
+            startMinutes:startMinutes(stamp),classroom:classroomValue(String(row.classroom||'')),
             subject:row.subject,subjectTitle:row.subjectTitle};
         }
         return {periods};

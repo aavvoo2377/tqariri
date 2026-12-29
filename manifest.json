@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "تقاريري | متابعة التحضير",
-  "version": "0.5.102",
+  "version": "0.5.103",
   "description": "تقارير المدرسة في مدرستي وأدوات مراجعة توزيع الطلاب في نظام نور.",
   "icons": {
     "16": "icons/taqareeri-16.png",
@@ -21,7 +21,7 @@
   "background": { "service_worker": "background.js" },
   "web_accessible_resources": [
     {
-      "resources": ["icons/taqareeri-48.png", "icons/taqareeri-128.png", "icons/ministry-of-education.png", "forms/index.html"],
+      "resources": ["icons/taqareeri-48.png", "icons/taqareeri-128.png", "icons/ministry-of-education.png", "forms/index.html", "exam-forms/*.png", "exam-forms/official.zip"],
       "matches": ["https://schools.madrasati.sa/*"]
     },
     {
@@ -39,7 +39,7 @@
     },
     {
       "matches": ["https://schools.madrasati.sa/*"],
-      "js": ["school.js", "print.js", "insight-print.js", "weekly.js", "weekly-components.js", "weekly-comprehensive.js", "weekly-plans.js", "teacher-assignments.js", "schedules.js", "school-timetable.js", "data-check.js", "vendor/sheetjs/xlsx.full.min.js", "report-workbook.js", "placement-workbook.js", "placement-platform.js", "student-placement.js", "student-login.js", "school-services.js", "admin-tools.js", "teacher-insights.js", "comparisons.js", "classroom-visits.js", "timetable-engine.js", "timetable-print.js", "timetable-platform.js", "timetable-builder.js", "schedule-tools.js", "school-insights.js", "teacher-cover.js", "presence.js", "report.js"],
+      "js": ["school.js", "print.js", "insight-print.js", "weekly.js", "weekly-components.js", "weekly-comprehensive.js", "weekly-plans.js", "teacher-assignments.js", "schedules.js", "school-timetable.js", "data-check.js", "vendor/sheetjs/xlsx.full.min.js", "report-workbook.js", "placement-workbook.js", "placement-platform.js", "student-placement.js", "student-login.js", "school-services.js", "admin-tools.js", "teacher-insights.js", "comparisons.js", "classroom-visits.js", "timetable-engine.js", "timetable-print.js", "timetable-platform.js", "timetable-builder.js", "schedule-tools.js", "school-insights.js", "teacher-cover.js", "presence.js", "exam-data.js", "exam-engine.js", "exam-handouts.js", "exam-print.js", "exam-ui.js", "report.js"],
       "css": ["launcher.css"],
       "run_at": "document_idle"
     },

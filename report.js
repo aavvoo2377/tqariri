@@ -89,7 +89,7 @@
       .service-list small, .week-grid small { display: block; margin-top: 3px; color: #486765; font-weight: 400; }
       :is(#services,#schedule-menu) {background:#f5f8f7;scrollbar-width:thin;border-radius:17px}
       :is(#services,#schedule-menu)>header {background:radial-gradient(ellipse at 8% 130%,#31706b,transparent 54%),linear-gradient(112deg,#143e46,#113b3b)}
-      .service-nav {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#e7eeec;padding:5px;gap:4px;border-radius:14px}
+      .service-nav {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#e7eeec;padding:5px;gap:4px;border-radius:14px}
       .service-nav button {display:flex;align-items:center;justify-content:center;gap:6px;border:0;background:transparent;font-weight:650}
       .service-nav button[aria-pressed=true] {color:var(--ink);background:white;box-shadow:0 2px 7px #10392b19}
       .group-art {width:38px;height:29px;color:var(--ink);flex:none}
@@ -199,12 +199,14 @@
           ${serviceCard('compare-teachers', '▥', 'مقارنة أداء المعلمين', 'مقارنة مؤشرات المعلمين خلال فترة محددة')}
           ${serviceCard('compare-weeks', '↗', 'مقارنة الأسابيع', 'تطور أداء المدرسة من أسبوع إلى آخر')}
         </div></section>
+        <section class="service-group" id="exam-home"><h2>لجان الاختبارات</h2><div id="exam-root"></div></section>
       </div>
     </dialog>
     <dialog id="presence-menu" dir="rtl" aria-label="الحضور والغياب" style="width:min(790px,96vw);--ink:#11685e;--wash:#e7f5f1">
       <header><h1>الحضور والغياب</h1><button type="button">إغلاق</button></header>
       <div class="body service-list"><div class="service-group" data-tone="admin"><h2>رصد الحصص</h2><div class="service-grid">
           ${serviceCard('attendance', '✓', 'متابعة رصد حضور الحصص', 'حالة الرصد في الحصص المنتهية')}
+          ${serviceCard('editStudentRoll','✎','تعديل غياب طالب','مراجعة حضور طالب وتعديله حسب حصص اليوم')}
           ${serviceCard('editRoll','✎','تعديل غياب حصة','اختيار التاريخ والفصل والحصة')}
           ${serviceCard('copyRoll','⇄','تعميم الحضور والغياب','نسخ رصد حصة لبقية حصص الفصل في اليوم نفسه')}
       </div></div><div class="service-group"><h2>تقارير الغياب</h2><div class="service-grid">
@@ -278,6 +280,7 @@
     ['#5a5599', '#eeecfb', 'M22 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M6 31q0-12 11-12t11 12zM29 10a5 5 0 1 1 0 9m2 3q9 0 10 9h-8'],
     ['#9a5923', '#faf0e4', 'M7 8h33v19H23m-10-7 6-5 5 3 8-8M8 34l8-8m13 3 5 5'],
   ];
+  themes.push(['#225d72','#e1f2f6','M12 8h23v25H12zM17 15h13m-13 6h13m-13 6h8']);
   const navigation = document.createElement('nav');
   navigation.className = 'service-nav';
   navigation.setAttribute('aria-label', 'أقسام خدمات مدرستي');
@@ -305,6 +308,7 @@
         navigation.children[i].setAttribute('aria-pressed', String(i === index));
       });
     });
+    if(section.querySelector('#exam-root'))tab.addEventListener('click',()=>globalThis.TaqareeriExams(get('exam-root'),school,openDataCheck));
     navigation.append(tab);
   });
   const header = shadow.querySelector('thead tr');
@@ -842,7 +846,7 @@
   const showPresence=()=>presenceMenu.showModal();
   presenceMenu.querySelector('button').onclick=()=>presenceMenu.close();
   get('service-presence').onclick=()=>showService(showPresence);
-  for(const mode of ['attendance','editRoll','copyRoll','byStudent','byClass','coverTeacher','coverReport']){
+  for(const mode of ['attendance','editRoll','editStudentRoll','copyRoll','byStudent','byClass','coverTeacher','coverReport']){
     get('service-'+mode).onclick=()=>showService(()=>mode==='attendance'?openSchoolService(mode):
       globalThis.TaqareeriPresence(getAdminTools(),school,mode),presenceMenu,showPresence);
   }
