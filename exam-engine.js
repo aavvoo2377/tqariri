@@ -37,13 +37,22 @@ globalThis.ExamEngine=(()=>{
   const week=s=>new Date(+dateOf(s)-86400000*weekday(s)).toISOString().slice(0,10);
   const days=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس'];
   function rollCalls(p,groups,runs){
-    const calls=[];
-    for(const g of groups)for(const r of runs)for(const [grade,subject] of Object.entries(r.subjects)){
-      if(!subject?.trim()||!g.members.some(s=>s.grade===grade))continue;
-      const id=JSON.stringify([g.n,grade,r.date,r.j,norm(subject)]);
-      const custom=p.rollDates?.[id];
-      const date=typeof custom==='string'&&/^\d{4}-\d\d-\d\d$/.test(custom)&&weekday(custom)<5&&dateOf(custom).toISOString().startsWith(custom)?custom:r.date;
-      calls.push({id,g,grade,subject,run:r,date});
+    // Read dates and subjects from the plan. Only use a matching duty for observer names.
+    const calls=[],duties=new Map(runs.map(r=>[r.date+':'+r.j,r]));
+    for(const day of p.dates)for(const [j,period] of day.periods.entries()){
+      const duty=duties.get(day.date+':'+j);
+      const r={...period,date:day.date,j,jobs:duty?.jobs||[]};
+      for(const [grade,title] of Object.entries(period.subjects)){
+        const subject=title?.trim();
+        if(!subject)continue;
+        for(const g of groups){
+          if(!g.members.some(s=>s.grade===grade))continue;
+          const id=JSON.stringify([g.n,grade,r.date,r.j,norm(subject)]);
+          const custom=p.rollDates?.[id];
+          const date=typeof custom==='string'&&/^\d{4}-\d\d-\d\d$/.test(custom)&&weekday(custom)<5&&dateOf(custom).toISOString().startsWith(custom)?custom:r.date;
+          calls.push({id,g,grade,subject,run:r,date});
+        }
+      }
     }
     return calls.sort((a,b)=>a.g.n-b.g.n||a.date.localeCompare(b.date)||a.run.j-b.run.j);
   }
@@ -274,12 +283,13 @@ globalThis.ExamEngine=(()=>{
   }
   function duty(p,groups){
     const staff=available(p),gs=levels(p),slots=[];
-    const total=new Map(staff.map(t=>[t,0])),standby=new Map(staff.map(t=>[t,0]));
+    const total=new Map(staff.map(t=>[t,0]));
     for(const day of p.dates){
       const tested=new Set(day.periods.flatMap(a=>gs.map(g=>courseKey(a.subjects[g]))).filter(Boolean));
       const free=staff.filter(t=>!t.off.includes(day.date));
       const limited=new Set(free.filter(t=>p.match&&split(t.edited||t.manual||!t.links.length?t.courses:stageCourses(p,t)).some(s=>tested.has(s))));
-      const pool=free.filter(t=>!limited.has(t)||p.allowReserve);
+      const pool=free.filter(t=>!limited.has(t));
+      const eligible=p.allowReserve?free:pool;
       const usedToday=new Set();
       day.periods.forEach((a,j)=>{
         const subjects=gs.filter(g=>a.subjects[g]?.trim());
@@ -289,47 +299,24 @@ globalThis.ExamEngine=(()=>{
           const active=subjects.filter(g=>group.members.some(s=>s.grade===g));
           if(active.length)jobs.push({n:group.n,place:group.place,grades:active,subject:[...new Set(active.map(g=>a.subjects[g].trim()))].join('، '),names:[],staffIds:[]});
         }
-        const main=Math.min(jobs.length*p.perRoom,pool.filter(t=>!limited.has(t)).length);
-        const capacity=Math.min(main+p.reserve,pool.length);
-        // Subject teachers may fill a reserve place only. Never displace a main duty.
-        const picked=new Set();
-        let restricted=0;
-        const adjust=(t,delta)=>{
-          total.set(t,total.get(t)+delta);
-          if(limited.has(t))restricted+=delta;
-        };
-        const canSwap=(from,to)=>!limited.has(to)||limited.has(from)||restricted<capacity-main;
         const ordered=[...pool].sort((x,y)=>total.get(x)-total.get(y)||Number(usedToday.has(x))-Number(usedToday.has(y))||x.id-y.id);
-        for(const t of ordered){
-          if(picked.size===capacity)break;
-          if(canSwap(null,t)){picked.add(t);usedToday.add(t);adjust(t,1)}
-        }
+        const picked=new Set(ordered.slice(0,jobs.length*p.perRoom));
+        const adjust=(t,delta)=>total.set(t,total.get(t)+delta);
+        for(const t of picked){usedToday.add(t);adjust(t,1)}
         const run={date:day.date,j,start:a.start,end:a.end,subjects:Object.fromEntries(subjects.map(g=>[g,a.subjects[g].trim()])),jobs,reserve:[],reserveIds:[]};
-        slots.push({run,pool,limited,picked,main,canSwap,adjust});
+        slots.push({run,pool,eligible,picked,canSwap:()=>true,adjust});
       });
     }
     balance(slots,staff,t=>total.get(t),1);
-    // With totals fixed, spread reserve and main duty separately.
-    const reserves=slots.map(({picked:team,limited,main})=>{
-      const pool=[...team],picked=new Set(pool.filter(t=>limited.has(t)));
-      const adjust=(t,delta)=>standby.set(t,standby.get(t)+delta);
-      for(const t of picked)adjust(t,1);
-      for(const t of pool.slice().sort((a,b)=>standby.get(a)-standby.get(b)||total.get(b)-total.get(a)||a.id-b.id)){
-        if(picked.size===team.size-main)break;
-        if(!picked.has(t)){picked.add(t);adjust(t,1)}
-      }
-      return {pool,picked,canSwap:t=>!limited.has(t),adjust};
-    });
-    balance(reserves,staff,t=>2*standby.get(t)-total.get(t),2);
-    return slots.map(({run,picked},index)=>{
-      const reserve=reserves[index].picked;
-      const active=[...picked].filter(t=>!reserve.has(t));
+    // Reserve is the complement of the final, balanced assignments in this period.
+    return slots.map(({run,picked,eligible})=>{
+      const active=[...picked];
+      const reserve=eligible.filter(t=>!picked.has(t));
       let cursor=0;
       for(let i=0;i<p.perRoom;i++)for(const job of run.jobs){
         const t=active[cursor++];job.names.push(t?.name||'');if(t)job.staffIds.push(t.id);
       }
       for(const t of reserve){run.reserve.push(t.name);run.reserveIds.push(t.id)}
-      while(run.reserve.length<p.reserve)run.reserve.push('');
       return run;
     });
   }
@@ -432,8 +419,16 @@ globalThis.ExamEngine=(()=>{
     const teachers=roster.teachers.map((t,id)=>({id,name:t.name,off:[],courses:'',links:[]}));
     let done=0;
     const grids=await data.listSubjectClasses(signal,classes.records,()=>update(++done,classes.records.length));
-    const subjects=new Set(),unmatched=new Set(),periods=teachers.map(()=>new Set());
+    const subjects=new Set(),loadIssues=[],periods=teachers.map(()=>new Set());
+    const issue=(name,place,reason)=>loadIssues.push([name||'غير محدد',place,reason]);
+    if(roster.incomplete)issue('','قائمة المعلمين','تعذر جلب بعض المعلمين');
+    if(classes.incomplete)issue('','قائمة الفصول','تعذر جلب بعض الفصول');
+    const read=new Set(grids.map(g=>norm(short(g.name))));
+    for(const c of classes.records)if(c.name&&!read.has(norm(short(c.name))))issue('',short(c.name),'لم يُقرأ جدول الفصل');
     for(const grid of grids){
+      const label=short(grid.name);
+      const absent=days.filter((_,i)=>!grid.daysRead.has(i));
+      if(absent.length)issue('',label,'لم تُقرأ أيام '+absent.join('، '));
       const matches=rooms.filter(r=>norm(short(r.name))===norm(short(grid.name)));
       if(matches.length===1)matches[0].full=grid.name;
       for(const [slot,{subject,teacher}] of grid.slots){
@@ -453,7 +448,12 @@ globalThis.ExamEngine=(()=>{
         const brief=v=>norm(v?.trim().split(/\s+/).filter((_,i,a)=>i===0||i===a.length-1).join(' '));
         if(!found.length&&parts.length===2)found=teachers.filter(t=>brief(t.name)===brief(teacher));
         if(found.length===1)periods[found[0].id].add(slot);
-        if(!subject||found.length!==1||matches.length!==1){unmatched.add(grid.name);continue}
+        if(!subject||found.length!==1||matches.length!==1){
+          const [day,h]=slot.split(':').map(Number);
+          issue(teacher,[label,days[day],'الحصة '+(h+1),subject].filter(Boolean).join(' · '),
+            !subject?'المادة غير معروفة':matches.length!==1?'الفصل غير مؤكد':!teacher?'اسم المعلم غير متاح':found.length?'تطابق مع أكثر من معلم':'لم يطابق اسمًا في قائمة المعلمين');
+          continue;
+        }
         const t=found[0],r=matches[0].id;
         let link=t.links.find(k=>k.r===r&&k.subject===subject);
         if(!link){link={r,subject,slots:[]};t.links.push(link)}
@@ -463,7 +463,7 @@ globalThis.ExamEngine=(()=>{
     for(const t of teachers)t.weeklyLoad=periods[t.id].size||null;
     return {school:roster.schoolName||school.currentSchoolName(scope)||'',rooms,students,teachers,subjects:[...subjects],
       partial:!!(unverified||roster.incomplete||pupils.incomplete||classes.incomplete),
-      missing:classes.records.length!==grids.length||!grids.length||grids.some(g=>g.daysRead.size<5)||!!unmatched.size};
+      loadIssues,missing:!!loadIssues.length||!grids.length};
   }
   return {courseKey,rollCalls,checkCalls,collect,short,orderedRooms,group,duty,dutyTotals,grading,questionAssignments,courseDeclarations,restoreLoads,stageCourses,dates,week,weekday,days,levels,selected,available,regular,grades,roles,counselors,grade,stages,norm,need};
 })();

@@ -156,7 +156,7 @@ test('Hijri dates keep year first and exam durations reflect each period',()=>{
     assert.equal(daily.find(f=>f.x===219).text,label);
     assert.ok(pages(p,9)[0].fields.some(f=>f.text===label));
   }
-  assert.ok(pages(p,'reserve')[0].fields.some(f=>f.text==='1448/07/18 هـ'));
+  assert.ok(pages(p,'reserve')[0].rows.flatMap(r=>r.cells).some(f=>f.text==='1448/07/18 هـ'));
   assert.ok(pages(p,11)[0].fields.some(f=>f.text==='07:30'));
 });
 test('special committees follow normal ones, no duplicate students or seats',()=>{
@@ -179,7 +179,7 @@ test('teacher restrictions apply all day, reserve must be explicitly allowed',()
   p.teachers[1].off=[date];p.teachers[2].exempt=true;
   p.dates[0].periods.push({start:'10:00',end:'11:00',subjects:{الأول:'دين',الثاني:'دين'}});
   const run=()=>E.duty(p,E.group(p));
-  for(const r of run())assert.deepEqual(r.reserve,['']);
+  for(const r of run())assert.deepEqual(r.reserve,[]);
   p.allowReserve=true;
   for(const r of run()){
     assert.deepEqual(r.reserve,['معلم 0']);
@@ -190,14 +190,35 @@ test('page breaks and separate daily reserve sheets even in full exports',()=>{
   const p=plan();p.reserve=4;
   assert.equal(pages(p,23).length,4);
   assert.equal(pages(p,25).length,1);
-  assert.equal(pages(p,'reserve').length,2);
+  assert.equal(pages(p,'reserve').length,1);
   const all=pages(p,'all'),daily=all.filter(a=>a.n===29);
-  assert.equal(daily.length,3);
+  assert.equal(daily.length,1);
+  assert.equal(all.filter(page=>page.kind==='reserve').length,1);
   for(const page of daily)assert.notEqual(page.fields.some(f=>f.x===134),page.fields.some(f=>f.x===136));
   assert.deepEqual(all.filter(a=>[14,15,16].includes(a.n)).map(a=>a.n),[15]);
   assert.equal(all.filter(a=>a.n===50).length,1);
   assert.ok(all.find(a=>a.n===15).fields.some(f=>f.text==='علوم'));
-  assert.equal(new Set(all.map(a=>a.n)).size,52);
+  assert.equal(new Set(all.map(a=>a.n)).size,53);
+});
+test('all eligible teachers go to reserve, ignoring legacy limits and numbering across pages',()=>{
+  const p=plan();p.reserve=0;
+  for(let id=9;id<27;id++)p.teachers.push({id,name:'معلم '+id,links:[],off:[]});
+  p.teachers[26].off=[date];p.teachers[25].exempt=true;
+  for(const allow of [false,true]){
+    p.allowReserve=allow;
+    const [r]=E.duty(p,E.group(p)),main=r.jobs.flatMap(j=>j.staffIds);
+    assert.equal(r.reserveIds.length,allow?23:22);
+    assert.equal(r.reserveIds.includes(0),allow);
+    assert.ok(r.reserveIds.every(id=>id<25&&!main.includes(id)));
+    const sheets=pages(p,'reserve');
+    const rows=sheets.flatMap(pg=>pg.rows).filter(row=>row.cells[2]?.text==='احتياط');
+    assert.deepEqual(rows.map(row=>row.cells[1].text),r.reserve);
+    assert.deepEqual(rows.map(row=>+row.cells[0].text),r.reserve.map((_,i)=>i+1));
+    const totals=sheets.flatMap(pg=>pg.rows).filter(row=>row.cells[0].text==='إجمالي معلمي الاحتياط');
+    assert.equal(totals.length,1);
+    assert.equal(+totals[0].cells[1].text,r.reserve.length);
+    assert.ok(totals[0].cells[3].text.includes(r.start+' – '+r.end));
+  }
 });
 test('no reserve pages if zero, long rosters and dates span pages',()=>{
   const p={...plan(),mix:true,count:20,capacity:3,reserve:0};
@@ -247,15 +268,15 @@ test('balance reassigns an earlier session when later days have limited staff',(
   p.dates.push({...p.dates[0],date:'2026-12-28'});
   p.teachers[2].off=['2026-12-28'];p.teachers[3].off=['2026-12-28'];
   const runs=E.duty(p,E.group(p));
-  assert.deepEqual(E.dutyTotals(p,runs).map(x=>x.total),[1,1,1,1]);
+  assert.deepEqual(E.dutyTotals(p,runs).map(x=>x.main),[1,1,1,1]);
   assert.deepEqual(runs[0].jobs.flatMap(j=>j.staffIds).sort(),[2,3]);
 });
 test('both reserve and invigilation rotate without double booking',()=>{
   const p=plan();p.match=false;
   p.dates=E.dates(date,9).map(date=>({date,periods:p.dates[0].periods}));
   const runs=E.duty(p,E.group(p));
-  for(const r of runs)assert.equal(new Set([...r.reserveIds,...r.jobs.flatMap(j=>j.staffIds)]).size,3);
-  for(const t of E.dutyTotals(p,runs)){assert.equal(t.main,2);assert.equal(t.reserve,1)}
+  for(const r of runs)assert.equal(new Set([...r.reserveIds,...r.jobs.flatMap(j=>j.staffIds)]).size,9);
+  for(const t of E.dutyTotals(p,runs)){assert.equal(t.main,2);assert.equal(t.reserve,7)}
 });
 test('form 18 uses the optional delivery date on each page and no assumed day',()=>{
   const p=plan();
@@ -278,6 +299,23 @@ test('form 17 follows all actual courses even without a scheduled exam',()=>{
   assert.ok(list[2].fields.some(f=>f.text==='مهارات البحث'));
   assert.ok(list[2].fields.some(f=>f.text==='الثاني ثانوي'));
   assert.ok(!list.flatMap(page=>page.fields).some(f=>f.text==='إضافي'));
+});
+test('records use the selected exam and the latest input without leaking names between forms',()=>{
+  const p=plan(),groups=E.group(p),runs=E.duty(p,groups);
+  const current={};
+  for(const k of [30,35]){
+    const id=JSON.stringify([k,date,0,'الأول','علوم']);
+    const print=()=>ExamPrint.pages(p,groups,runs,k,new Map([[id,current]]),id)[0];
+    current['اسم الطالب']='طالب أول';
+    assert.ok(print().fields.some(f=>f.text==='طالب أول'));
+    current['اسم الطالب']='طالب ثان';
+    const page=print();
+    assert.equal(page.examDate,date);
+    assert.ok(page.fields.some(f=>f.text==='طالب ثان'));
+    assert.ok(!page.fields.some(f=>f.text==='طالب أول'));
+    current['اسم الطالب']='';
+    assert.ok(!print().fields.some(f=>f.text==='طالب ثان'));
+  }
 });
 test('opening minutes have exactly one grade and one subject per sheet, in the right period',()=>{
   const p=plan();
@@ -354,6 +392,18 @@ test('labels and doors preserve the assigned seats of each committee, including 
   }
 });
 
+test('form 3 keeps only the school header once even when multiple committees have names',()=>{
+  const p=plan();
+  p.roles=E.roles.map((_,i)=>'مسؤول '+i);
+  p.term='الأول';p.round='الأول';
+  p.teachers[0].links=[{r:0,subject:'علوم'}];
+  p.teachers[1].links=[{r:1,subject:'لغة عربية'}];
+  for(const key of [3,'all']){
+    const forms=pages(p,key).filter(page=>page.n===5);
+    assert.equal(forms.length,1);
+    assert.deepEqual(forms[0].fields.map(f=>f.text),[p.school,'1448 هـ',p.term,p.round]);
+  }
+});
 test('chair uses the most subject periods in that grade, reviewer comes last across pages',()=>{
   const p=plan();
   [2,1,5,4,3].forEach((n,id)=>Object.assign(p.teachers[id],{weeklyLoad:id+6,links:[{r:0,subject:'العلوم',slots:Array.from({length:n},(_,i)=>'0:'+i)}]}));
@@ -362,11 +412,11 @@ test('chair uses the most subject periods in that grade, reviewer comes last acr
   assert.equal(team.chair.id,2);
   assert.equal(team.chairLoad,5);
   assert.equal(team.reviewer.id,0);
-  for(const k of [3,4,6])assert.ok(pages(p,k)[0].fields.some(f=>f.text==='معلم 2'));
+  for(const k of [4,6])assert.ok(pages(p,k)[0].fields.some(f=>f.text==='معلم 2'));
   const rows=pages(p,42).flatMap(pg=>pg.fields.filter(f=>f.x===306));
   assert.equal(rows.length,5);
   assert.equal(rows.at(-1).text,'معلم 0 (مراجع)');
-  assert.equal(rows.at(-1).y,176.8);
+  assert.equal(rows.at(-1).y,162.15);
 });
 test('form 39 numbers active committees sequentially but preserves their numbers and candidates',()=>{
   const p=plan();
@@ -377,6 +427,25 @@ test('form 39 numbers active committees sequentially but preserves their numbers
   assert.deepEqual(fields.filter(f=>f.x===379.5).map(f=>+f.text),Array.from({length:30},(_,i)=>i+1));
   assert.deepEqual(fields.filter(f=>f.x===345).map(f=>+f.text),Array.from({length:30},(_,i)=>i+31));
   assert.deepEqual(fields.filter(f=>f.x===300&&f.y===466).map(f=>+f.text),[22,8]);
+});
+test('form 38 uses the current exam dates and unnumbered subjects even after rescheduling',()=>{
+  const p=plan(),groups=E.group(p),previous=E.duty(p,groups);
+  const period=p.dates[0].periods[0];
+  p.dates=[
+    {date:'2030-01-08',periods:[period,{...period,subjects:{الأول:'اللغة العربية'}}]},
+    {date:'2030-01-10',periods:[{...period,subjects:{الأول:'الرياضيات'}}]},
+    {date:'2030-01-13',periods:[{...period,subjects:{الأول:'اللغة الإنجليزية'}}]}
+  ];
+  const [first,second,next]=ExamPrint.pages(p,groups,previous,38);
+  const dates=p.dates.map(d=>ExamPrint.hijri(d.date));
+  for(const page of [first,second]){
+    assert.equal(page.examDate,p.dates[0].date);
+    assert.deepEqual(page.fields.filter(f=>f.y===128.5).map(f=>f.text),['1',dates[0],dates[1]]);
+    assert.deepEqual(page.rows[1].cells.slice(2).map(c=>c.text),['','',dates[0],'',dates[1]]);
+    assert.deepEqual(page.rows[2].cells.slice(1).map(c=>c.text),['المادة','','','علوم','اللغة العربية','','الرياضيات']);
+  }
+  assert.deepEqual(next.fields.filter(f=>f.y===128.5).map(f=>f.text),['2',dates[2],dates[2]]);
+  assert.equal(next.rows[2].cells[2].text,'اللغة الإنجليزية');
 });
 test('scheduled dates drive the week, attendance, every assigned observer and daily records',()=>{
   const p=plan();

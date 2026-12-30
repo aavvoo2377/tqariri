@@ -113,7 +113,41 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
     #exam-root td,#exam-root th{text-align:center;vertical-align:middle;padding:8px;min-width:74px;white-space:normal;line-height:1.6}
     #exam-root td:first-child{min-width:140px}
     #exam-root th{background:#e9f4f2;position:sticky;top:0;z-index:1}
-    #exam-root td label{min-width:90px;justify-content:center}
+    #exam-root td label{min-width:90px;justify-content:center;align-items:center}
+    #exam-root table :is(td,th) :is(input,select,textarea),#exam-root .exday :is(input,select){text-align:center;text-align-last:center;margin-inline:auto}
+    #exam-root table :is(td,th) :is(.exbox,.excheck){justify-content:center;align-items:center}
+    #exam-root .ex-doc{margin:22px 0 8px;border:1px solid #c5dbd8;border-radius:17px;padding:0 clamp(12px,2vw,22px) 16px;container-type:inline-size;background:#fff;box-shadow:0 5px 18px #133c4208}
+    #exam-root .ex-doc-head,#exam-root .ex-doc-sub,#exam-root .ex-doc-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+    #exam-root .ex-doc-head{border-bottom:1px solid #dae9e6;padding:14px 0;margin-bottom:16px}
+    #exam-root .ex-doc-head h4{font-size:18px;margin:0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    #exam-root .ex-doc-head small{color:#28675f;background:#e6f5f1;border-radius:20px;font-size:12px;padding:3px 10px}
+    #exam-root .ex-doc :is(label,legend){font-weight:650;color:#193e44}
+    #exam-root .ex-doc :is(select,input:not([type=checkbox]),textarea){display:block;width:100%;min-height:43px;border:1px solid #b9d1d0;padding:8px 11px;border-radius:9px;background:#fff;color:#183c43;font:inherit;font-weight:500}
+    #exam-root .ex-doc textarea{resize:vertical;line-height:1.55}
+    #exam-root .ex-doc :is(input,select,textarea):focus{outline:3px solid #d6f1eb;border-color:#12806c}
+    #exam-root .ex-doc-grid,#exam-root .ex-date-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+    #exam-root .ex-doc-grid[data-cols="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+    #exam-root .ex-doc-grid[data-cols="1"]{grid-template-columns:1fr}
+    #exam-root .ex-fields>.ex-doc-grid{margin-top:14px}
+    #exam-root .ex-doc .ex-wide{grid-column:1/-1}
+    #exam-root .ex-doc-sub{font-size:13px;color:#476769;margin-top:12px}
+    #exam-root .ex-doc-sub button{padding:5px 10px;font-size:13px;color:#9b4339;border:1px solid #ebc9c6}
+    #exam-root .ex-doc fieldset{padding:12px 16px 17px;border-radius:12px;background:#f7fbfa;border:1px solid #d2e5e1;margin:12px 0 0}
+    #exam-root .ex-doc legend{float:none;width:auto;border:0;font-size:15px;color:#096959;padding:0 9px;margin:0}
+    #exam-root .ex-doc-footer{margin-top:16px;padding-top:14px;border-top:1px solid #d8e6e3}
+    #exam-root .ex-doc-footer .exrow{margin:0}
+    #exam-root .ex-doc-footer .exrow button{min-height:40px;padding:8px 13px}
+    #exam-root .ex-doc-footer .exrow:last-child:not(:only-child) button{font-size:13px}
+    #exam-root .ex-date-edit{background:#f4faf9;border-radius:12px;padding:16px;margin-bottom:16px;border:1px solid #d2e4e1}
+    #exam-root .ex-date-edit small{display:block;color:#456563}
+    #exam-root .ex-date-list{margin:14px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,202px),1fr))}
+    #exam-root .ex-date-list label{border:1px solid #d2e4e1;background:white;padding:12px;border-radius:10px}
+    #exam-root .ex-date-list label b{flex:1}
+    @container (max-width:680px){
+      #exam-root .ex-doc .ex-doc-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+      #exam-root .ex-doc-footer .exrow{width:100%;gap:6px}
+      #exam-root .ex-doc-footer .exrow button{flex:1 1 100px}
+    }
     #exam-root .exroom,#exam-root .exissue{display:inline-block;padding:4px 10px;border-radius:8px;font-weight:600;background:#e4f5ee;color:#12624c}
     #exam-root .exissue{background:#fff1d7;color:#874400}
     #exam-root .exnav{border-top:1px solid #d9e7e5;margin-top:20px;padding-top:14px;justify-content:space-between}
@@ -170,19 +204,19 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
       const f=file.files[0];if(!f)return;
       need(f.size<8000000,'الملف كبير جدًا.');
       const x=JSON.parse(await f.text());verify();
-      need(x.version===1&&x.scope===scope&&[0,1,2].includes(x.stage)&&Array.isArray(x.students)&&Array.isArray(x.teachers)&&Array.isArray(x.rooms)&&Array.isArray(x.dates)&&x.dates.length<=40&&x.count<=1000&&x.perRoom<=10&&x.reserve<=100,'اختر نسخة لجان سليمة تخص المدرسة الحالية.');
+      need(x.version===1&&x.scope===scope&&[0,1,2].includes(x.stage)&&Array.isArray(x.students)&&Array.isArray(x.teachers)&&Array.isArray(x.rooms)&&Array.isArray(x.dates)&&x.dates.length<=40&&x.count<=1000&&x.perRoom<=10,'اختر نسخة لجان سليمة تخص المدرسة الحالية.');
       need(x.students.every(s=>x.rooms[s.r]&&typeof s.name==='string')&&x.teachers.every(t=>typeof t.name==='string'&&Array.isArray(t.off)),'بيانات النسخة غير مكتملة.');
       need(!x.specialNames||Array.isArray(x.specialNames)&&x.specialNames.every(v=>typeof v==='string'),'راجع أسماء اللجان الخاصة.');
       need(!x.rollDates||typeof x.rollDates==='object'&&!Array.isArray(x.rollDates),'راجع تواريخ المناداة.');
       need(Array.isArray(x.special)&&Array.isArray(x.places)&&Array.isArray(x.roles)&&x.rooms.every((r,i)=>r.id===i&&(!r.grade||E.grades[x.stage].includes(r.grade)))&&x.teachers.every(t=>Array.isArray(t.links)&&t.links.every(a=>x.rooms[a.r]))&&x.dates.length&&x.dates.every(d=>E.weekday(d.date)<5&&Array.isArray(d.periods)&&d.periods.length<=2&&d.periods.every(a=>a.subjects&&a.start&&a.end)),'بيانات اللجان أو المواعيد غير مكتملة.');
-      E.counselors(x);
+      E.counselors(x);restoreSchedule(x);
       const restored=E.group(x),duty=E.duty(x,restored);
       need(duty.length,'لم تتضمن النسخة جدول اختبارات صالحًا.');
       p=x;p.start=p.dates[0].date;p.id=crypto.randomUUID();groups=restored;runs=duty;dashboard();
     }catch(e){fail(e)}finally{file.value=''}};
     body.replaceChildren(el('h3','كيف ترغب في بدء العمل؟'),box(button('إنشاء خطة جديدة',create,true),button('استرجاع نسخة احتياطية',()=>file.click()),file));
     if(projects.length)body.append(el('h4','الخطط المحفوظة على هذا الجهاز'));
-    for(const x of projects)body.append(box(note([x.name,x.year,E.stages[x.stage],x.term].join(' · ')),button('فتح الخطة',()=>{p=x;p.start=p.dates[0].date;groups=E.group(p);runs=E.duty(p,groups);dashboard(true)})));
+    for(const x of projects)body.append(box(note([x.name,x.year,E.stages[x.stage],x.term].join(' · ')),button('فتح الخطة',()=>{restoreSchedule(x);p=x;groups=E.group(p);runs=E.duty(p,groups);dashboard(true)})));
     body.append(note('تُحفظ الخطط في هذا المتصفح. احتفظ بنسخة احتياطية في مكان آمن لأنها تتضمن أسماء الطلاب والمعلمين.'));
   }
   async function create(){
@@ -190,7 +224,7 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
     try{
       const db=await E.collect(school,data,scope,ctrl.signal,(a,b)=>progress('قراءة جداول الفصول',20+Math.round(75*a/b)));
       verify();
-      p={...db,id:crypto.randomUUID(),version:1,scope,name:'اختبارات نهاية الفصل الدراسي',year:'',term:'الأول',round:'الأول',stage:-1,mix:false,count:1,capacity:30,first:1,special:[],places:[],roles:E.roles.map(()=>''),dates:[],perRoom:1,reserve:1,match:null,allowReserve:false,start:'',length:5,periods:2,time:'07:30',duration:90,break:30};
+      p={...db,id:crypto.randomUUID(),version:1,scope,name:'اختبارات نهاية الفصل الدراسي',year:'',term:'الأول',round:'الأول',stage:-1,mix:false,count:1,capacity:30,first:1,special:[],places:[],roles:E.roles.map(()=>''),dates:[],perRoom:1,match:null,allowReserve:false,start:'',length:5,periods:2,time:'07:30',duration:90,break:30};
       step=1;render();
     }catch(e){await home();throw e}
   }
@@ -249,7 +283,7 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
     }
     if(step===10)need(E.available(p).length,'لا يوجد ملاحظون. أضف ملاحظًا أو راجع الإعفاءات.');
     if(step===11){
-      need(p.match!==null&&num(p.perRoom,1,10)&&num(p.reserve,0,100),'حدّد آلية التوزيع وعدد الملاحظين والاحتياط.');
+      need(p.match!==null&&num(p.perRoom,1,10) ,'حدّد آلية التوزيع وعدد الملاحظين.');
       need(p.teachers.every(t=>t.weeklyLoad==null||num(t.weeklyLoad,0,100)),'راجع الأنصبة الأسبوعية. أدخل عددًا صحيحًا لكل معلم أو اترك النصاب المجهول فارغًا.');
       need(!p.match||p.reviewed,'راجع إسنادات المواد وأكّد مطابقتها قبل الإنشاء.');
     }
@@ -467,7 +501,7 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
         extra.push('');showNames();names.querySelectorAll('input')[extra.length].focus();
       })),names,printing);
       showNames();
-      add(note('أدخل أسماء المسؤولين كما ستظهر في النماذج. اترك التكليف غير المعتمد فارغًا.'),choices,grid(...fields.slice(0,4),fields[5]),section,fold('أعضاء اللجان والرصد والتصحيح',grid(...fields.slice(6,20)),note('يُحدَّد أعضاء كل تخصص تلقائيًا من معلمي المادة في المرحلة. راجع التوزيع في الخطوة الأخيرة.'),grid(...fields.slice(24))));
+      add(note('أدخل أسماء المسؤولين كما ستظهر في النماذج. اترك التكليف غير المعتمد فارغًا.'),choices,grid(...fields.slice(0,4),fields[5]),section,fold('أعضاء اللجان والرصد والتصحيح',grid(...fields.slice(6,11),...fields.slice(14,20)),note('يُترك قرار تشكيل لجنة الإشراف والملاحظة (نموذج ٣) للتعبئة اليدوية. يُحدَّد أعضاء كل تخصص تلقائيًا من معلمي المادة في المرحلة. راجع التوزيع في الخطوة الأخيرة.'),grid(...fields.slice(24))));
     }
     if(n===6)add(grid(field('تاريخ أول اختبار',p,'start','date'),field('عدد أيام الاختبار',p,'length','number'),select('الفترات في اليوم',[1,2],p.periods,v=>p.periods=+v),field('بداية الاختبار',p,'time','time'),field('مدة الفترة بالدقائق',p,'duration','number'),field('الفاصل بالدقائق',p,'break','number')),note('يُتجاوز الجمعة والسبت. يمكنك تعديل التواريخ والأوقات في الخطوة التالية.'));
     if(n===7)add(scheduleEditor(levels));
@@ -475,8 +509,9 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
     if(n===9)add(extraObservers());
     if(n===10)add(note('ضع علامة على الأيام التي لا ترغب بتكليف الملاحظ فيها، بما فيها الاحتياط.'),table(['الملاحظ',...p.dates.map(d=>E.days[E.weekday(d.date)]+' '+d.date.slice(5))],teachers.map(t=>[t.name,...p.dates.map(d=>check('',t.off.includes(d.date),v=>{t.off=t.off.filter(k=>k!==d.date);if(v)t.off.push(d.date)}))])));
     if(n===11){
-      add(grid(field('الملاحظون لكل لجنة',p,'perRoom','number'),field('الاحتياط لكل فترة',p,'reserve','number')),select('كيف يُوزع الملاحظون؟',[['','اختر آلية التوزيع'],['0','دون النظر للجدول المدرسي'],['1','استبعاد معلم المادة يوم اختبارها في المرحلة']],p.match===null?'':+p.match,v=>{p.match=v===''?null:!!+v;render()}));
-      if(p.match)add(check('السماح لمعلم المادة بالاحتياط فقط في يوم اختباره',p.allowReserve,v=>p.allowReserve=v));
+      add(grid(field('الملاحظون لكل لجنة',p,'perRoom','number'),note('يشمل الاحتياط جميع المتاحين غير المكلفين بالملاحظة في الفترة نفسها.')),select('كيف يُوزع الملاحظون؟',[['','اختر آلية التوزيع'],['0','التوزيع دون استبعاد معلمي المواد حسب جدول الاختبارات'],['1','استبعاد معلم المادة من الملاحظة يوم اختبارها في المرحلة']],p.match===null?'':+p.match,v=>{p.match=v===''?null:!!+v;render()}));
+      if(p.match)add(check('إدراج معلمي المادة في الاحتياط فقط يوم اختبارها',p.allowReserve,v=>p.allowReserve=v),
+        note('عند التفعيل يُكلّف معلمو المادة بالاحتياط في كل فترة متاحة. عند إلغاء التفعيل لا يُكلّفون بالملاحظة أو الاحتياط طوال يوم اختبار مادتهم.'));
       const preview=el('div');
       const refresh=()=>preview.replaceChildren(gradingTable());
       const staff=p.teachers.filter(t=>!t.manual||p.match);
@@ -484,7 +519,7 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
       add(el('h4','لجان التصحيح والمراجعة والرصد'),
         note('لكل مادة وصف لجنة مستقلة من معلمي المادة في ذلك الصف. يراجع صاحب أقل نصاب أسبوعي، وعند التساوي تُوزّع المراجعات بينهم. رئيس اللجنة هو الأعلى نصابًا في المادة لهذا الصف. الرقم بجانب المصحح والمراجع هو النصاب الأسبوعي.'),
         preview);
-      if(p.missing||p.partial)add(note('بعض الجداول أو الإسنادات غير مكتملة. الأنصبة المحسوبة من الحصص المقروءة مبدئية، راجعها قبل الطباعة.',true));
+      if(p.missing||p.partial)add(loadDetails());
       const assignments=fold('مراجعة المواد والأنصبة الأسبوعية',note('افصل بين مواد المعلم بفاصلة عربية. إضافة مادة هنا لا تسندها إلى صف جديد. تتطلب عضوية اللجنة إسناد المادة في جدول الصف. يشمل النصاب مجموع حصص المعلم في المدرسة.'),
         table(['المعلم','مواد المرحلة الدراسية','النصاب الأسبوعي'],staff.map(t=>[
           t.name,field('',t,'courses','text',()=>{t.edited=true;refresh()}),
@@ -498,15 +533,40 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
       validate();if(n===11){try{await generate()}catch(e){render();throw e}}else{step++;render()}
     },true));nav.classList.add('exnav');add(nav);root.closest('dialog')?.scrollTo(0,0);
   }
-  function dashboard(stored=false){
-    const jobs=runs.flatMap(r=>r.jobs),missing=jobs.flatMap(j=>j.names).filter(x=>!x).length,res=runs.flatMap(r=>r.reserve).filter(x=>!x).length;
+  function loadDetails(){
+    const rows=Array.isArray(p.loadIssues)?p.loadIssues.filter(r=>Array.isArray(r)&&r.length===3&&r.every(v=>typeof v==='string')):[];
+    const details=[...rows];
+    for(const t of p.teachers.filter(t=>!t.manual)){
+      if(t.weeklyLoad==null)details.push([t.name,'النصاب الأسبوعي','لا يوجد عدد حصص مؤكد']);
+      for(const a of t.links)if(!a.slots?.length)details.push([t.name, E.short(p.rooms[a.r].name)+' · '+a.subject,'عدد الحصص غير متوفر']);
+    }
+    if(!rows.length&&p.missing)details.push(['غير محدد','جداول الفصول','لم تُحفظ تفاصيل النقص. استخدم استكمال الإسنادات من مدرستي.']);
+    if(p.partial)details.push(['غير محدد','قوائم المدرسة','الجلب جزئي. قد يشمل النقص بيانات الطلاب أو الفصول.']);
+    return fold('عرض تفاصيل النقص في البيانات ('+details.length+')',table(['المعلم','الموضع','ما ينقص'],details));
+  }
+  function restoreSchedule(x){
+    const dates=new Set();
+    for(const d of x.dates){
+      need(/^\d{4}-\d{2}-\d{2}$/.test(d.date)&&E.weekday(d.date)<5&&E.dates(d.date,1)[0]===d.date&&!dates.has(d.date),'تاريخ اختبار غير صالح أو مكرر في الخطة المحفوظة.');
+      dates.add(d.date);
+    }
+    x.dates.sort((a,b)=>a.date.localeCompare(b.date));
+    x.start=x.dates[0].date;
+    // Restore the timetable first. Never silently reuse old call-sheet overrides.
+    if(x.rollDates&&Object.keys(x.rollDates).length){
+      x.previousRollDates=x.rollDates;
+      x.rollDates={};
+    }
+  }
+  function dashboard(stored=false,state){
+    const jobs=runs.flatMap(r=>r.jobs),missing=jobs.flatMap(j=>j.names).filter(x=>!x).length;
     const saved=el('span',stored?'✓ خطة محفوظة على هذا الجهاز.':'لم تُحفظ التغييرات بعد.');
     body.replaceChildren(el('h3',p.name+' · '+p.school),note(groups.length+' لجنة  ·  '+E.selected(p).length+' طالبًا  ·  '+p.dates.length+' أيام  ·  '+jobs.length+' تكليف لجنة'),
       box(button('حفظ على الجهاز',async()=>{await save();saved.textContent='✓ حُفظت الخطة على هذا الجهاز.'},true),button('تنزيل نسخة احتياطية',backup),button('تعديل الإجابات',()=>{step=1;p.reviewed=false;render()}),button('الخطط المحفوظة',home),saved),
       note('نوصي بحفظ الخطة وتنزيل نسخة احتياطية بعد أي تعديل.'));
-    if(missing||res)body.append(note('التوزيع غير مكتمل. شواغر الملاحظة '+missing+' والاحتياط '+res+'. راجع الإعفاءات أو أضف ملاحظين قبل الاعتماد.',true));
+    if(missing)body.append(note('التوزيع غير مكتمل. شواغر الملاحظة '+missing+'. راجع الإعفاءات أو أضف ملاحظين قبل الاعتماد.',true));
     if(E.grading(p).some(team=>team.reason||!team.chair))body.append(note('تحتاج بعض المواد إلى استكمال إسناد الرئاسة أو المراجعة. راجع لجان التصحيح والرصد.',true));
-    if(p.missing||p.partial)body.append(note('قد تكون الأنصبة جزئية. راجع بيانات المعلمين في الخطوة الأخيرة قبل الطباعة.',true));
+    if(p.missing||p.partial)body.append(loadDetails());
     const totals=E.dutyTotals(p,runs);
     const questions=E.questionAssignments(p);
     const declarations=E.courseDeclarations(p);
@@ -518,14 +578,21 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
         const db=await E.collect(school,data,scope,ctrl.signal,(n,max)=>info.textContent='قراءة الجداول '+n+' من '+max);
         verify();if(plan!==p||!info.isConnected)return;
         need(!db.partial,'لم تكتمل بيانات المدرسة. أعد المحاولة.');
-        need(E.restoreLoads(p,db),'لم يظهر إسناد جديد مؤكد. راجع المادة والصف وجدول المعلم في مدرستي.');
+        E.restoreLoads(p,db);p.loadIssues=db.loadIssues;p.missing=db.missing;
         runs=E.duty(p,groups);dashboard();
       }));
     }
     if(questions.uncovered.length)body.append(note('اختبارات بلا مُعدّ أسئلة بعد تطبيق شرط التكليف الواحد · '+questions.uncovered.map(a=>a.subject+' للصف '+a.grade).join('، '),true));
     const spread=totals.length?totals[0].total-totals.at(-1).total:0;
-    const dateText=date=>{const b=el('bdi',ExamPrint.hijri(date));b.dir='rtl';return b};
-    body.append(note('تواريخ النماذج من جدول الاختبارات  ·  '+ExamPrint.hijri(p.dates[0].date)+' حتى '+ExamPrint.hijri(p.dates.at(-1).date)));
+    const dateText=date=>{const b=el('bdi',ExamPrint.hijri(date)+' · '+date);b.dir='rtl';return b};
+    body.append(box(note('تواريخ النماذج من جدول الاختبارات  ·  '+ExamPrint.hijri(p.dates[0].date)+' حتى '+ExamPrint.hijri(p.dates.at(-1).date)),
+      button('مراجعة تواريخ الاختبارات وتعديلها',()=>{step=7;p.reviewed=false;render()})));
+    if(p.previousRollDates&&Object.keys(p.previousRollDates).length)body.append(box(note('اعتمدنا تواريخ جدول الاختبارات. توجد تعديلات سابقة على تواريخ المناداة لم تُطبّق.'),
+      button('استعادة تواريخ المناداة المعدلة',()=>{
+        const rollDates={...p.previousRollDates,...p.rollDates};
+        E.checkCalls(E.rollCalls({...p,rollDates},groups,runs));
+        p.rollDates=rollDates;delete p.previousRollDates;dashboard();
+      })));
     body.append(fold('اللجان والطلاب',...groups.map(g=>fold('اللجنة '+g.n+(g.special?' · '+(g.name||'خاصة')+' · المقر '+(g.place||'غير محدد'):'')+' · '+g.members.length+' طالبًا',table(['الطالب','الفصل','رقم الجلوس'],g.members.map(s=>[s.name,E.short(p.rooms[s.r].name),s.seat]))))),
       fold('جدول الاختبارات',table(['التاريخ','الفترة','الوقت',...E.levels(p)],runs.map(r=>[dateText(r.date),r.j+1,'من '+r.start+' إلى '+r.end,...E.levels(p).map(g=>r.subjects[g]||'—')]))),
       fold('تكليفات إعداد الأسئلة · '+questions.tasks.length,
@@ -580,8 +647,20 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
     filters.append(select('اللجنة',groups.map(g=>[g.n,'اللجنة '+g.n+(g.name?' · '+g.name:'')]),chosen,v=>{chosen=Number(v);showCalls()}));
     showCalls();
     body.append(fold('تعديل تواريخ كشوف المناداة',note('تتبع الكشوف جدول الاختبارات تلقائيًا. ينطبق التعديل على كشف اللجنة المحددة والنموذج ٣٨ فقط، ويظل جدول الاختبارات والملاحظون كما هم.'),filters,result,holder));
-    ExamPrint.mount({body,p,groups,runs,el,button,box,select,note,download,verify});
-    root.closest('dialog')?.scrollTo(0,0);
+    function updateDates(dates,nextState){
+      verify();
+      const updated=p.dates.map((d,i)=>({...d,date:dates[i]}));
+      const fresh=E.duty({...p,dates:updated},groups);
+      if(p.dates.some((d,i)=>d.date!==dates[i])){
+        if(Object.keys(p.rollDates||{}).length)p.previousRollDates={...p.previousRollDates,...p.rollDates};
+        p.rollDates={};
+      }
+      p.dates=updated;p.start=dates[0];p.length=dates.length;
+      p.dayKey=[p.start,p.length,p.periods,p.duration,p.break,p.time].join('/');
+      runs=fresh;dashboard(false,nextState);
+    }
+    ExamPrint.mount({body,p,groups,runs,el,button,box,select,note,download,verify,updateDates,state});
+    if(!state)root.closest('dialog')?.scrollTo(0,0);
   }
   await home().catch(fail);
 };

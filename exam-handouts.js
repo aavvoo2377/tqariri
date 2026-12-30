@@ -16,7 +16,7 @@ globalThis.ExamHandouts=(()=>{
     return [
       row(16,head('م',5),head('اسم الطالب',25),...days.map((d,i)=>head(ExamEngine.days[i],14))),
       row(14,data('',5),data('التاريخ',25),...days.map(d=>data(d[0]?.hijri||'',14,6.7))),
-      row(18,head('',5),head('المادة والفترة',25),...columns.map(([c,w])=>data(c?(c.run.j+1)+' · '+c.subject:'',w,7))),
+      row(18,head('',5),head('المادة',25),...columns.map(([c,w])=>data(c?.subject||'',w,7))),
       row(12,head('',5),head('توقيع الطالب',25),...columns.map(([c,w])=>data(c?'التوقيع':'',w,6))),
       ...Array.from({length:15},(_,i)=>{
         const s=students[i];
@@ -25,6 +25,29 @@ globalThis.ExamHandouts=(()=>{
       row(20,head('',5),head('اسم الملاحظ',25),...columns.map(([c,w])=>data(c?.observers,w,7))),
       row(16,head('',5),head('التوقيع',25),...columns.map(([,w])=>data('',w)))
     ];
+  }
+  function reserveSheets(p,r,date){
+    const result=[],max=19,widths=[9,42,24,25];
+    const grid=(h,items,widths,fill=white,size=8,bold=false)=>row(h,...items.map((v,i)=>cell(v,size,fill,bold,'444444',widths[i])));
+    for(let offset=0;offset<r.reserve.length;offset+=max){
+      const names=r.reserve.slice(offset,offset+max);
+      const rows=[
+        grid(15,['اسم النموذج','كشف احتياط الملاحظين اليومي','رقم النموذج','٢٥'],[16,56,17,11],'009699',8,true),
+        band(7,white),
+        grid(15,['اليوم',ExamEngine.days[ExamEngine.weekday(r.date)],'التاريخ',date,'الفترة',r.j?'الثانية':'الأولى'],[13,17,15,22,15,18]),
+        band(8,white),grid(19,['م','اسم المعلم','الحالة','التوقيع'],widths,'D9FAFA',8,true),
+        ...names.map((name,i)=>grid(18.75,[offset+i+1,name,'احتياط',''],widths,white,8,true))
+      ];
+      if(offset+names.length===r.reserve.length)rows.push(
+        grid(18,['إجمالي معلمي الاحتياط',r.reserve.length,'وقت الاختبار','⁦'+r.start+' – '+r.end+'⁩'],[32,10,25,33],'D9FAFA',8,true),
+        band(7,white),row(17,cell('مدير المدرسة',8,white,true,'',19),cell(p.roles[0],8,white,false,'',39),cell('التوقيع   ........................',8,white,false,'',42)),
+        row(14,cell('يحفظ بملف أعمال الاختبارات.',7,white,false,'',36),cell('',7,white,false,'',64)));
+      const page=sheet('reserve',rows);
+      page.officialHead=true;page.reserve=true;page.examDate=r.date;
+      page.header={school:p.school,year:/[0-9٠-٩]$/.test(p.year)?p.year+' هـ':p.year,term:p.term,round:p.round};
+      result.push(page);
+    }
+    return result;
   }
   function build(p,groups,runs,key,hijri){
     const pages=[],title=[p.name,p.term&&'الفصل الدراسي '+p.term,p.year].filter(Boolean).join('   ·   ');
@@ -154,5 +177,5 @@ globalThis.ExamHandouts=(()=>{
     const sect='<w:sectPr><w:pgSz w:w="'+twips(page.w)+'" w:h="'+twips(page.h)+'" w:orient="'+(page.w>page.h?'landscape':'portrait')+'"/><w:pgMar w:top="'+twips(page.officialHead?13:top(page))+'" w:bottom="200" w:left="360" w:right="360" w:header="0" w:footer="0" w:gutter="0"/>'+frame+'<w:bidi/></w:sectPr>';
     return [table,sect];
   }
-  return {titles,build,layout,word,weeklyRegister};
+  return {titles,build,layout,word,weeklyRegister,reserveSheets};
 })();
