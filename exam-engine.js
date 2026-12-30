@@ -109,6 +109,29 @@ globalThis.ExamEngine=(()=>{
     const rooms=p.rooms.filter(r=>r.grade&&p.students.some(s=>s.r===r.id));
     return p.mix?Array.from({length:p.count},()=>[]):rooms.map(r=>[r.id]);
   }
+  function committeeOrder(p,base){
+    const indices=base.map((_,i)=>i);
+    if(p.mix||!Array.isArray(p.roomOrder))return indices;
+    const byRoom=new Map(base.map(([id],i)=>[id,i]));
+    return [...new Set([...p.roomOrder.filter(id=>byRoom.has(id)).map(id=>byRoom.get(id)),...indices])];
+  }
+  function renumber(p,roomOrder){
+    const base=regular(p),before=committeeOrder(p,base),next={...p,roomOrder};
+    const after=committeeOrder(next,base);
+    next.assignmentOrder=p.assignmentOrder??before.map(i=>base[i][0]);
+    const numbers=before.map(i=>after.indexOf(i)+1);
+    for(const key of ['rollDates','previousRollDates']){
+      if(!p[key])continue;
+      next[key]=Object.fromEntries(Object.entries(p[key]).map(([id,date])=>{
+        let parts;
+        try{parts=JSON.parse(id)}catch{return [id,date]}
+        if(!Array.isArray(parts)||!numbers[parts[0]-1])return [id,date];
+        parts[0]=numbers[parts[0]-1];
+        return [JSON.stringify(parts),date];
+      }));
+    }
+    return next;
+  }
   function group(p){
     const list=selected(p),base=regular(p),special=p.special.map(()=>[]);
     need(list.length&&base.length,'اختر فصولًا تحتوي على طلاب.');
@@ -124,8 +147,37 @@ globalThis.ExamEngine=(()=>{
       normal.sort((a,b)=>a.r-b.r||a.name.localeCompare(b.name,'ar')).forEach((s,i)=>out[i%out.length].push(s));
     }else normal.forEach(s=>out[base.findIndex(ids=>ids.includes(s.r))].push(s));
     let seat=p.first;
-    return [...out,...special].map((members,i)=>({n:i+1,special:i>=out.length,name:i>=out.length?p.specialNames?.[i-out.length]||'':'',place:i>=out.length?p.special[i-out.length]:p.places[i]||(!p.mix?short(p.rooms[base[i][0]].name):''),
-      members:members.map(s=>({...s,seat:seat++,grade:p.rooms[s.r].grade,track:p.rooms[s.r].track||''}))}));
+    const order=committeeOrder(p,base);
+    const assigned=p.assignmentOrder?committeeOrder({...p,roomOrder:p.assignmentOrder},base):order;
+    const groups=[...assigned.map(i=>out[i]),...special].map((members,i)=>{
+      const specialRoom=i>=out.length,j=i-out.length,r=assigned[i];
+      return {n:specialRoom?i+1:order.indexOf(r)+1,assignment:i,special:specialRoom,
+        key:specialRoom?'special:'+j:p.mix?'mixed:'+r:'room:'+base[r][0],
+        name:specialRoom?p.specialNames?.[j]||'':'',
+        place:specialRoom?p.special[j]:p.places[r]||(!p.mix?short(p.rooms[base[r][0]].name):''),
+        members:members.map(s=>({...s,seat:seat++,grade:p.rooms[s.r].grade,track:p.rooms[s.r].track||''}))};
+    }).sort((a,b)=>a.n-b.n);
+    // Apply moves after assigning seats so unrelated students keep their numbers.
+    const targets=new Map(groups.map(g=>[g.key,g]));
+    const members=groups.flatMap(g=>g.members.map(s=>[s,targets.get(s.transfer)||g]));
+    if(Array.isArray(p.seatOrder)){
+      const byId=new Map(members.map(([s])=>[s.id,s]));
+      let number=p.first;
+      for(const id of p.seatOrder){
+        const student=byId.get(id);
+        if(!student)continue;
+        student.seat=number++;
+        byId.delete(id);
+      }
+      for(const student of byId.values())student.seat=number++;
+    }
+    for(const g of groups)g.members=[];
+    for(const [s,g] of members)g.members.push(s);
+    for(const g of groups){
+      g.members.sort((a,b)=>a.seat-b.seat);
+      need(!p.mix||g.special||g.members.length<=p.capacity,'اللجنة '+g.n+' مكتملة العدد. اختر لجنة أخرى.');
+    }
+    return groups;
   }
   const courseKey=s=>String(s??'').split(/\s+/).map(v=>norm(v).replace(/^ال(?=.{3})/u,'')).join('');
   const taughtGrade=(p,link)=>{
@@ -282,6 +334,7 @@ globalThis.ExamEngine=(()=>{
     }
   }
   function duty(p,groups){
+    if(p.assignmentOrder)groups=[...groups].sort((a,b)=>a.assignment-b.assignment);
     const staff=available(p),gs=levels(p),slots=[];
     const total=new Map(staff.map(t=>[t,0]));
     for(const day of p.dates){
@@ -309,13 +362,30 @@ globalThis.ExamEngine=(()=>{
     }
     balance(slots,staff,t=>total.get(t),1);
     // Reserve is the complement of the final, balanced assignments in this period.
-    return slots.map(({run,picked,eligible})=>{
+    return slots.map(({run,picked,eligible,pool})=>{
+      run.key=JSON.stringify([run.date,run.j]);
+      run.eligibleIds=pool.map(t=>t.id);
+      const changes=p.dutySwaps?.[run.key];
+      if(Array.isArray(changes)){
+        const byId=new Map(pool.map(t=>[t.id,t]));
+        const order=[...picked];
+        for(const pair of changes){
+          if(!Array.isArray(pair))continue;
+          const [a,b]=pair.map(id=>byId.get(id));
+          if(!a||!b)continue;
+          const i=order.indexOf(a),j=order.indexOf(b);
+          if(i>=0)order[i]=b;
+          if(j>=0)order[j]=a;
+        }
+        picked=new Set(order);
+      }
       const active=[...picked];
       const reserve=eligible.filter(t=>!picked.has(t));
       let cursor=0;
       for(let i=0;i<p.perRoom;i++)for(const job of run.jobs){
         const t=active[cursor++];job.names.push(t?.name||'');if(t)job.staffIds.push(t.id);
       }
+      run.jobs.sort((a,b)=>a.n-b.n);
       for(const t of reserve){run.reserve.push(t.name);run.reserveIds.push(t.id)}
       return run;
     });
@@ -465,5 +535,5 @@ globalThis.ExamEngine=(()=>{
       partial:!!(unverified||roster.incomplete||pupils.incomplete||classes.incomplete),
       loadIssues,missing:!!loadIssues.length||!grids.length};
   }
-  return {courseKey,rollCalls,checkCalls,collect,short,orderedRooms,group,duty,dutyTotals,grading,questionAssignments,courseDeclarations,restoreLoads,stageCourses,dates,week,weekday,days,levels,selected,available,regular,grades,roles,counselors,grade,stages,norm,need};
+  return {courseKey,rollCalls,checkCalls,collect,short,orderedRooms,group,duty,dutyTotals,grading,questionAssignments,courseDeclarations,restoreLoads,stageCourses,dates,week,weekday,days,levels,selected,available,regular,committeeOrder,renumber,grades,roles,counselors,grade,stages,norm,need};
 })();

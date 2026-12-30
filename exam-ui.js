@@ -167,6 +167,11 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
     #exam-root button{font-weight:650}
     #exam-root details{border:1px solid #d5e4e3;border-radius:10px;padding:10px 14px;margin-block:10px}
     #exam-root summary{cursor:pointer;font-weight:700;color:#155951}
+    #exam-root .ex-editors{border:1px solid #9ccfc7;border-radius:12px;background:#eef9f7;padding:14px;margin-block:12px}
+    #exam-root .ex-editors h4{margin:0 0 10px}
+    #exam-root .ex-editors details{background:white;padding:0;border:0}
+    #exam-root .ex-editors summary{background:#116b61;color:white;padding:12px 16px;border-radius:9px}
+    #exam-root .ex-editors details[open]>:not(summary){margin:12px}
     #exam-root .exmotion{animation:exam-float .8s ease-in-out infinite alternate;display:inline-block;color:#166f66;font-weight:700;font-size:22px}
     @keyframes exam-float{to{transform:translateY(-5px)}}@media(prefers-reduced-motion:reduce){#exam-root .exmotion{animation:none}}
   `);
@@ -201,7 +206,7 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
   const fold=(title,...nodes)=>{const d=el('details');d.append(el('summary',title),...nodes);return d};
   const download=(blob,name)=>{const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)};
   let p,step=0,groups,runs;
-  const save=async()=>{verify();await store.set({[prefix+p.id]:p})};
+  const specialIndex=s=>s.transfer==null?s.special:String(s.transfer).startsWith('special:')?Number(s.transfer.slice(8)):null;
   const backup=()=>download(new Blob([JSON.stringify(p)],{type:'application/json'}),'لجان الاختبارات - '+p.name+'.json');
   const sleep=n=>new Promise(resolve=>setTimeout(resolve,n));
   function progress(label,n){
@@ -271,7 +276,7 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
     if(step===3)need(num(p.first,1,999999)&&(!p.mix||num(p.count,1,1000)&&num(p.capacity,1,1000)),'راجع عدد اللجان والسعة ورقم الجلوس الأول.');
     if(step===4){
       need(p.special.every(place=>place?.trim()),'أدخل مقر كل لجنة خاصة قبل المتابعة.');
-      need(p.special.every((_,i)=>E.selected(p).some(s=>s.special===i)),'أضف طلابًا لكل لجنة خاصة أو احذف اللجنة الفارغة.');
+      need(p.special.every((_,i)=>E.selected(p).some(s=>specialIndex(s)===i)),'أضف طلابًا لكل لجنة خاصة أو احذف اللجنة الفارغة.');
       E.group(p);
     }
     if(step===5){
@@ -406,6 +411,150 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
     count.setAttribute('aria-live','polite');title.append(count);panel.append(title,empty,list);
     refresh();layout.append(entry,panel);section.append(layout);return section;
   }
+  function numberEditor(rooms,draft){
+    const direct=!!draft,places=draft?.places??p.places;
+    const order=E.committeeOrder(p,rooms),numbers=rooms.map((_,i)=>i+1);
+    const refresh=()=>order.forEach((i,n)=>controls[i].lastChild.value=String(n+1));
+    const updateOrder=value=>{
+      if(direct){draft.roomOrder=value;return}
+      if(p.assignmentOrder||p.rollDates||p.previousRollDates)Object.assign(p,E.renumber(p,value));
+      else p.roomOrder=value;
+    };
+    const controls=rooms.map((_,i)=>select('',numbers,order.indexOf(i)+1,v=>{
+      const from=order.indexOf(i),to=Number(v)-1;
+      [order[from],order[to]]=[order[to],order[from]];
+      updateOrder(order.map(j=>rooms[j][0]));
+      refresh();
+    }));
+    const editor=fold(direct?'تعديل أرقام اللجان ومقارها':'أرقام اللجان العادية ومقارها',
+      note('اختر رقم اللجنة لكل فصل. يتبادل الفصلان الرقمين تلقائيًا ويبقى كل فصل في مقرّه.'),
+      button('استعادة الترقيم الافتراضي',()=>{
+        updateOrder(undefined);
+        numbers.forEach((n,i)=>order[i]=n-1);
+        refresh();
+      }),
+      table(['الفصل','رقم اللجنة',direct?'المقر':'المقر (اختياري)'],rooms.map(([id],i)=>{
+        const name=E.short(p.rooms[id].name),place=field('',places,i);
+        place.lastChild.placeholder=name;
+        place.lastChild.setAttribute('aria-label','مقر لجنة '+name);
+        controls[i].lastChild.setAttribute('aria-label','رقم لجنة '+name);
+        return [name,controls[i],place];
+      })));
+    return editor;
+  }
+  function chooseSeatOrder(first){
+    const dialog=el('dialog');
+    dialog.dir='rtl';
+    dialog.style.cssText='border:1px solid #9ccfc7;border-radius:16px;padding:24px;max-width:min(540px,90vw);color:#164645';
+    const choice=(title,value,primary=false)=>{
+      const b=el('button',title,primary?'primary':'');
+      b.type='button';b.onclick=()=>dialog.close(value);return b;
+    };
+    dialog.append(el('h4','هل تريد إعادة توليد أرقام الجلوس وفق ترتيب اللجان الحالي؟'),
+      note('يبدأ الترقيم من '+first+' حسب ترتيب اللجان، ثم اللجان الخاصة. إذا سبق طباعة الكشوف، ستحتاج إلى إعادة طباعتها عند تغيير الأرقام.'),
+      box(choice('إعادة التوليد والحفظ','generate',true),choice('حفظ بالأرقام الحالية','keep'),choice('إلغاء','cancel')));
+    root.append(dialog);
+    return new Promise(resolve=>{
+      dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue)};
+      dialog.showModal();
+    });
+  }
+  function planEditors(){
+    const panel=el('section','','ex-editors');
+    panel.append(el('h4','تعديل الخطة مباشرة'));
+    body.append(panel);
+    const draft={places:[...p.places],special:[...p.special],roomOrder:p.roomOrder,dutySwaps:{...p.dutySwaps}};
+    const rooms=E.regular(p);
+    const editor=p.mix?fold('تعديل مقار اللجان',grid(...rooms.map((_,i)=>field('اللجنة '+(i+1),draft.places,i)))):numberEditor(rooms,draft);
+    if(draft.special.length)editor.append(el('h4','مقار اللجان الخاصة'),grid(...draft.special.map((_,i)=>
+      field('اللجنة '+(rooms.length+i+1)+' · '+(p.specialNames?.[i]||'خاصة'),draft.special,i))));
+    const currentPlan=()=>({...(p.mix?p:E.renumber(p,draft.roomOrder)),...draft});
+    async function persist(next,ask=false){
+      need(draft.special.every(place=>place?.trim()),'أدخل مقر كل لجنة خاصة قبل الحفظ.');
+      let updated=E.group(next);
+      if(ask||updated.some((g,i)=>g.key!==groups[i]?.key)){
+        const answer=await chooseSeatOrder(next.first);
+        if(!editor.isConnected||!['generate','keep'].includes(answer))return;
+        verify();
+        if(answer==='generate'){
+          next.seatOrder=updated.flatMap(g=>g.members.map(s=>s.id));
+          updated=E.group(next);
+        }
+      }
+      const duties=E.duty(next,updated);
+      E.checkCalls(E.rollCalls(next,updated,duties));
+      await store.set({[prefix+next.id]:next});
+      if(!editor.isConnected)return;
+      p=next;groups=updated;runs=duties;dashboard(true);
+    }
+    const commit=()=>button('حفظ تعديلات اللجان والملاحظين',()=>persist(currentPlan()),true);
+    editor.append(box(commit(),button('إعادة توليد أرقام الجلوس',()=>persist(currentPlan(),true))));
+    panel.append(editor);
+    const search=el('input'),hits=el('div');
+    search.type='search';search.placeholder='ابحث باسم الطالب أو رقم الجلوس';
+    const label=g=>'اللجنة '+g.n+(g.special?' · '+(g.name||'خاصة'):'')+(g.place?' · '+g.place:'');
+    const picked=new Map(),filters=box(),destination=box(),count=el('strong');
+    let list=[],source='',transfer='';
+    function updateSelection(){
+      count.textContent='عدد المحددين '+picked.size;
+      const origins=new Set(picked.values());
+      const choices=list.filter(g=>!origins.has(g.key)).map(g=>[g.key,label(g)+' · '+g.members.length+' طالب']);
+      if(!choices.some(([key])=>key===transfer))transfer='';
+      destination.replaceChildren(select('النقل إلى',[['','اختر اللجنة'],...choices],transfer,v=>transfer=v));
+    }
+    function findStudents(){
+      const q=norm(search.value);
+      const rows=list.filter(g=>!source||source===g.key).flatMap(g=>g.members.filter(s=>
+        !q||norm(s.name).includes(q)||norm(s.seat)===q
+      ).map(s=>[check(s.name,picked.has(s.id),on=>{
+        if(on)picked.set(s.id,g.key);else picked.delete(s.id);
+        updateSelection();
+      }),E.short(p.rooms[s.r].name),s.seat,label(g)]));
+      hits.replaceChildren(rows.length?table(['تحديد الطالب','الفصل','رقم الجلوس','اللجنة الحالية'],rows):note('لا توجد نتائج.'));
+    }
+    search.oninput=findStudents;
+    const transfers=fold('نقل طالب أو أكثر بين اللجان',
+      note('حدّد الطلاب ثم اختر لجنة واحدة للنقل. يبقى التحديد أثناء البحث وتغيير اللجنة المعروضة. يحفظ النقل أيضًا تعديلات اللجان والملاحظين الحالية.'),
+      filters,hits,box(count,button('مسح التحديد',()=>{picked.clear();updateSelection();findStudents()}),destination,
+        button('نقل المحددين وحفظ',async()=>{
+          need(picked.size,'حدّد طالبًا واحدًا على الأقل.');
+          need(transfer,'اختر لجنة أخرى لنقل الطلاب المحددين.');
+          const next=currentPlan();
+          next.students=p.students.map(s=>picked.has(s.id)?{...s,transfer}:s);
+          await persist(next,true);
+        },true)));
+    transfers.ontoggle=()=>{
+      if(!transfers.open)return;
+      list=E.group(currentPlan());
+      filters.replaceChildren(select('عرض طلاب',[['','جميع اللجان'],...list.map(g=>[g.key,label(g)])],source,v=>{source=v;findStudents()}),search);
+      updateSelection();findStudents();
+    };
+    if(groups.length>1)panel.append(transfers);
+    const saveDraft=()=>persist(currentPlan());
+    if(!runs.length)return saveDraft;
+    const holder=el('div'),teachers=new Map(p.teachers.map(t=>[t.id,t.name]));
+    let index=0;
+    function show(){
+      const plan=currentPlan();
+      const r=E.duty(plan,E.group(plan))[index];
+      const assigned=new Map(r.jobs.flatMap(j=>j.staffIds.map(id=>[id,j.n])));
+      const choices=r.eligibleIds.map(id=>[id,teachers.get(id)+' · '+(assigned.has(id)?'اللجنة '+assigned.get(id):'احتياط')]);
+      const rows=r.jobs.flatMap(j=>j.staffIds.map(id=>[j.n,j.place,teachers.get(id),
+        select('',choices,id,v=>{
+          const swaps=draft.dutySwaps[r.key]||[];
+          draft.dutySwaps[r.key]=[...swaps,[id,Number(v)]];
+          show();
+        })]));
+      holder.replaceChildren(table(['اللجنة','المقر','الملاحظ','تبديل مع'],rows),
+        note('الاحتياط بعد التبديل · '+(r.reserve.join('، ')||'—')),
+        button('استعادة التوزيع الافتراضي لهذه الفترة',()=>{delete draft.dutySwaps[r.key];show()}),commit());
+    }
+    const swaps=fold('تبديل الملاحظين',note('اختر ملاحظًا من لجنة أخرى أو من الاحتياط المتاح للملاحظة في الفترة نفسها.'),
+      select('اليوم والفترة',runs.map((r,i)=>[i,[E.days[E.weekday(r.date)],ExamPrint.hijri(r.date),'الفترة '+(r.j+1),r.start].join(' · ')]),0,v=>{index=Number(v);show()}),holder);
+    swaps.ontoggle=()=>{if(swaps.open)show()};
+    panel.append(swaps);
+    return saveDraft;
+  }
   function render(){
     err.textContent='';const n=step;
     const bar=el('div','','exbar'),fill=el('div');fill.style.width=n/11*100+'%';bar.append(fill);
@@ -432,7 +581,7 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
         const choices=rooms.map(r=>[r.id,r.name==='بلا فصل'?'خارج الخطة':E.short(r.name)]);
         const label=select('',choices,s.r,v=>{
           s.r=+v;p.reviewed=false;p.ack=false;
-          if(current(s)==='بلا فصل')delete s.special;
+          if(current(s)==='بلا فصل'){delete s.special;delete s.transfer}
           render();
         });
         label.querySelector('select').setAttribute('aria-label','فصل الخطة للطالب '+s.name+' · '+source(s));
@@ -459,21 +608,27 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
       else add(note('يُحدّد عدد الطلاب في كل لجنة حسب عدد طلاب الفصل.'));
     }
     if(n===4){
-      const base=E.regular(p).length;
-      add(fold('مقار اللجان العادية',grid(...Array.from({length:base},(_,i)=>field('اللجنة '+(i+1),p.places,i)))));
+      const rooms=E.regular(p),base=rooms.length;
+      if(p.mix)add(fold('مقار اللجان العادية',grid(...rooms.map((_,i)=>field('اللجنة '+(i+1),p.places,i)))));
+      else add(numberEditor(rooms));
       p.specialNames??=p.special.map(()=>'');
       add(note('هل تحتاج إلى لجان خاصة؟ عند إضافة الطالب ينتقل من لجنته الأصلية. يمكنك المتابعة دون إضافة.'),button('＋ إضافة لجنة خاصة',()=>{p.special.push('');p.specialNames.push('');render()}));
       p.special.forEach((place,i)=>{
-        const number=base+i+1,assigned=list.filter(s=>s.special===i),search=el('input'),hits=el('div');
+        const number=base+i+1,assigned=list.filter(s=>specialIndex(s)===i),search=el('input'),hits=el('div');
         search.placeholder='ابحث باسم الطالب';search.type='search';
         search.oninput=()=>{hits.replaceChildren();if(!norm(search.value))return;
           const found=list.filter(s=>norm(s.name).includes(norm(search.value)));
           if(!found.length)hits.append('لا توجد نتائج.');
-          found.slice(0,30).forEach(s=>hits.append(box(s.name+' · '+E.short(p.rooms[s.r].name),s.special!=null?'مضاف في اللجنة '+(base+s.special+1):button('إضافة للجنة '+number,()=>{s.special=i;render()},true))));
+          found.slice(0,30).forEach(s=>hits.append(box(s.name+' · '+E.short(p.rooms[s.r].name),specialIndex(s)!=null?'مضاف في اللجنة '+(base+specialIndex(s)+1):button('إضافة للجنة '+number,()=>{delete s.transfer;s.special=i;render()},true))));
         };
         add(el('h4','اللجنة '+number+' · '+assigned.length+' طلاب'),box(field('اسم اللجنة الخاصة',p.specialNames,i),field('مقر اللجنة الخاصة',p.special,i),button('حذف اللجنة',()=>{
-          p.special.splice(i,1);p.specialNames.splice(i,1);p.students.forEach(s=>{if(s.special===i)delete s.special;else if(s.special>i)s.special--});render();
-        })),search,hits,...assigned.map(s=>box(s.name+' · '+E.short(p.rooms[s.r].name),button('إزالة',()=>{delete s.special;render()}))));
+          p.special.splice(i,1);p.specialNames.splice(i,1);p.students.forEach(s=>{
+            const target=specialIndex(s);
+            if(s.transfer&&target===i)delete s.transfer;
+            else if(s.transfer&&target>i)s.transfer='special:'+(target-1);
+            if(s.special===i)delete s.special;else if(s.special>i)s.special--;
+          });render();
+        })),search,hits,...assigned.map(s=>box(s.name+' · '+E.short(p.rooms[s.r].name),button('إزالة',()=>{delete s.special;delete s.transfer;render()}))));
       });
     }
     if(n===5){
@@ -575,8 +730,9 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
     const jobs=runs.flatMap(r=>r.jobs),missing=jobs.flatMap(j=>j.names).filter(x=>!x).length;
     const saved=el('span',stored?'✓ خطة محفوظة على هذا الجهاز.':'لم تُحفظ التغييرات بعد.');
     body.replaceChildren(el('h3',p.name+' · '+p.school),note(groups.length+' لجنة  ·  '+E.selected(p).length+' طالبًا  ·  '+p.dates.length+' أيام  ·  '+jobs.length+' تكليف لجنة'),
-      box(button('حفظ على الجهاز',async()=>{await save();saved.textContent='✓ حُفظت الخطة على هذا الجهاز.'},true),button('تنزيل نسخة احتياطية',backup),button('تعديل الإجابات',()=>{step=1;p.reviewed=false;render()}),button('الخطط المحفوظة',home),saved),
+      box(button('حفظ على الجهاز',()=>saveDraft(),true),button('تنزيل نسخة احتياطية',backup),button('تعديل الإجابات',()=>{step=1;p.reviewed=false;render()}),button('الخطط المحفوظة',home),saved),
       note('نوصي بحفظ الخطة وتنزيل نسخة احتياطية بعد أي تعديل.'));
+    const saveDraft=planEditors();
     if(missing)body.append(note('التوزيع غير مكتمل. شواغر الملاحظة '+missing+'. راجع الإعفاءات أو أضف ملاحظين قبل الاعتماد.',true));
     if(E.grading(p).some(team=>team.reason||!team.chair))body.append(note('تحتاج بعض المواد إلى استكمال إسناد الرئاسة أو المراجعة. راجع لجان التصحيح والرصد.',true));
     if(p.missing||p.partial)body.append(loadDetails());

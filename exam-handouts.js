@@ -111,13 +111,19 @@ globalThis.ExamHandouts=(()=>{
       });
     }else if(key==='doors'){
       for(const g of groups){
+        const ranges=[];
+        for(const {seat} of g.members){
+          if(ranges.at(-1)?.[1]===seat-1)ranges.at(-1)[1]=seat;
+          else ranges.push([seat,seat]);
+        }
+        const seats=ranges.map(([a,b])=>a===b?a:a+'–'+b).join('، ');
         const rows=[
           band(6,teal),band(2,gold),text(39,'المملكة العربية السعودية    •    وزارة التعليم',13,true),
           text(34,school,22,true),text(26,title,14),band(3,gold),
           text(105,'اللجنة '+g.n,66,true,light),band(3,gold),
           line(35,['مقر اللجنة','عدد الطلاب'],[63,37],16,true),
           line(65,[room(g),g.members.length],[63,37],32),
-          text(37,g.members.length>1?'أرقام الجلوس من '+g.members[0].seat+' إلى '+g.members.at(-1).seat:
+          text(37,ranges.length>1?(seats.length>60?'أرقام الجلوس حسب كشف اللجنة':'أرقام الجلوس  '+seats):g.members.length>1?'أرقام الجلوس من '+g.members[0].seat+' إلى '+g.members.at(-1).seat:
             g.members.length?'رقم الجلوس  '+g.members[0].seat:'',15,true),band(2,gold),band(6,teal)
         ];
         pages.push(sheet(key,rows,true));
