@@ -274,6 +274,9 @@
   const dialog = get('daily');
   const services = get('services');
   const sections = [...services.querySelectorAll('.service-group')];
+  const releaseExamImages = () => globalThis.ExamPrint?.releaseImages();
+  services.addEventListener('close', releaseExamImages);
+  window.addEventListener('pagehide', releaseExamImages);
   const themes = [
     ['#24738a', '#e5f4f7', 'M7 31h33M10 31V15l13-9 13 9v16M16 20h3m6 0h4m-9 11v-6h5v6'],
     ['#176b5d', '#e3f3ed', 'M5 10q11-3 18 4 8-7 19-4v21q-11-3-19 3-8-6-18-3zM23 14v20'],
@@ -303,6 +306,7 @@
     tab.setAttribute('aria-pressed', String(index === 0));
     section.hidden = index !== 0;
     tab.addEventListener('click', () => {
+      if (!section.querySelector('#exam-root')) releaseExamImages();
       sections.forEach((item, i) => {
         item.hidden = i !== index;
         navigation.children[i].setAttribute('aria-pressed', String(i === index));

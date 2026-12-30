@@ -104,6 +104,19 @@ globalThis.TaqareeriExams=async(root,school,data)=>{
     #exam-root .exhandouts label{flex:1 1 240px}
     #exam-root .exhandouts select{width:100%}
     #exam-root .exexport{height:10px;margin:9px 0}
+    #exam-root .ex-download{padding:2px 4px}
+    #exam-root .ex-download[hidden],#exam-root .exexport[hidden]{display:none}
+    #exam-root .ex-dl-label{display:flex;align-items:center;gap:10px;color:#0a5d55}
+    #exam-root .ex-dl-symbol{position:relative;isolation:isolate;display:inline-block;flex:0 0 42px;width:42px;height:42px;border-radius:50%;overflow:hidden;background:#088ba1;box-shadow:0 0 0 3px #fff,0 3px 9px #0c655233;margin:2px 3px}
+    #exam-root .ex-dl-symbol::before,#exam-root .ex-dl-symbol::after{content:"";position:absolute;inset:0}
+    #exam-root .ex-dl-symbol::before{width:300%;background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22180%22%20height%3D%2290%22%20viewBox%3D%220%200%20180%2090%22%3E%0A%3Cg%20fill%3D%22%23b6f5cc%22%20stroke%3D%22%23dcffe8%22%20stroke-width%3D%22.6%22%20stroke-linejoin%3D%22round%22%3E%0A%3Cpath%20d%3D%22M3%2017L12%2011%2025%2010%2031%2013%2040%2010%2048%2015%2041%2019%2047%2023%2037%2027%2034%2033%2028%2035%2024%2040%2028%2044%2021%2042%2015%2035%2013%2026%207%2025%2012%2019Z%22%2F%3E%0A%3Cpath%20d%3D%22M28%2042L38%2041%2044%2046%2054%2049%2050%2058%2044%2061%2041%2069%2036%2076%2034%2066%2035%2057%2029%2051Z%22%2F%3E%0A%3Cpath%20d%3D%22M47%207L65%205%2060%2013%2052%2018%2049%2015Z%22%2F%3E%0A%3Cpath%20d%3D%22M76%2026L83%2021%2084%2015%2091%2012%2094%2017%20103%2014%20109%2016%20118%2012%20131%2012%20142%209%20159%2013%20174%2012%20170%2020%20161%2020%20158%2025%20151%2025%20154%2032%20147%2037%20142%2036%20138%2042%20134%2039%20130%2034%20125%2039%20123%2045%20119%2042%20115%2033%20109%2035%20103%2039%20100%2033%2094%2030%2090%2027%2087%2032%2083%2027Z%22%2F%3E%0A%3Cpath%20d%3D%22M76%2030L88%2029%2093%2032%2097%2040%20104%2040%2099%2046%2096%2054%2089%2064%2085%2062%2082%2050%2076%2047%2070%2046%2068%2038Z%22%2F%3E%0A%3Cpath%20d%3D%22M101%2053L103%2051%20101%2059%2099%2060Z%20M136%2045L145%2048%20140%2051Z%20M146%2057L155%2054%20161%2051%20167%2060%20164%2067%20154%2064%20146%2067Z%20M170%2068L175%2064%20172%2071Z%20M156%2026L158%2027%20154%2034Z%22%2F%3E%0A%3C%2Fg%3E%3Cpath%20d%3D%22M0%2023H180M0%2045H180M0%2067H180M18%200V90M54%200V90M90%200V90M126%200V90M162%200V90%22%20stroke%3D%22white%22%20stroke-opacity%3D%22.24%22%20stroke-width%3D%22.8%22%2F%3E%3C%2Fsvg%3E") repeat-x 0 0/84px 42px;animation:ex-globe 5s linear infinite;left:0;right:auto}
+    #exam-root .ex-dl-symbol::after{background:radial-gradient(circle at 31% 25%,#ffffff75,transparent 35%,#054e5c24 55%,#012c48b0 82%);box-shadow:inset 0 0 4px #042d465c;border-radius:50%}
+    #exam-root .ex-dl-number{margin-inline-start:auto;direction:rtl;font:bold 18px Arial;font-variant-numeric:tabular-nums;color:#08685d}
+    #exam-root .ex-download .exexport{height:11px;background:#d3e8e4;margin:12px 0 3px;direction:rtl;border-radius:12px}
+    #exam-root .ex-download .exexport div{background:linear-gradient(110deg,#08635f,#0b937a 36%,#61dbb8 52%,#0b937a 68%,#08635f) 0 0/240px 100%;transition:width .16s ease-out;animation:ex-sheen 1.25s linear infinite}
+    @keyframes ex-globe{to{transform:translateX(-84px)}}
+    @keyframes ex-sheen{to{background-position:-240px 0}}
+    @media(prefers-reduced-motion:reduce){#exam-root .ex-dl-symbol::before,#exam-root .ex-download .exexport div{animation:none;transition:none}}
     #exam-root .exexport div{width:0;min-width:6px;border-radius:inherit}
     #exam-root .exexport:not(.done) div{background:linear-gradient(110deg,#0b8576 30%,#57d6b5 50%,#0b8576 70%) 0 0/180px 100%;animation:exam-export 1.2s linear infinite}
     @keyframes exam-export{to{background-position:-180px 0}}

@@ -740,21 +740,93 @@ globalThis.ExamPrint=(()=>{
     await new Promise(resolve=>setTimeout(resolve,20));
     return new Blob([cfb.write(out,{fileType:'zip',type:'array',compression:true})],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
   }
+  // Scoped to the open Exams section. Closing it also cancels pending downloads.
+  const images=new Map(),inflight=new Map();
+  let session=0;
+  function releaseImages(){
+    session++;
+    for(const item of inflight.values())item.cancel();
+    inflight.clear();images.clear();
+  }
+  const stopped='أُلغي تجهيز النماذج عند مغادرة قسم اللجان.';
+  const imageSizes=[0,674808,566379,516554,485252,551510,407952,477403,394789,505156,550188,510708,246382,239402,260065,246527,247510,536857,662222,579823,526247,209269,201079,178103,201338,164497,200092,198751,254197,208502,219600,342613,286119,293938,252420,226084,351891,232678,240975,225196,218622,206120,294228,228510,202147,339032,495105,244661,246114,298573,299030,287248,390721,368653,221308];
+  function fetchImage(n,progress){
+    if(images.has(n))return Promise.resolve(images.get(n));
+    if(inflight.has(n))return inflight.get(n).promise;
+    const error='تعذّر تحميل النموذج. تحقق من اتصال الإنترنت وأعد المحاولة.';
+    const task={};
+    task.promise=new Promise((resolve,reject)=>{
+      const port=chrome.runtime.connect({name:'taqareeri:exam-image:'+n});
+      let done=false;
+      function finish(problem,bytes){
+        if(done)return;
+        done=true;
+        clearTimeout(timer);
+        inflight.delete(n);
+        try{port.disconnect()}catch{}
+        if(problem)reject(Error(problem));
+        else{images.set(n,bytes);resolve(bytes)}
+      }
+      const timer=setTimeout(()=>finish(error),26000);
+      task.cancel=()=>finish(stopped);
+      port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;finish(error)});
+      port.onMessage.addListener(reply=>{
+        if(done)return;
+        if(Number.isFinite(reply?.loaded)){progress(reply.loaded);return}
+        if(reply?.error==='integrity')return finish('لم تطابق صورة الصفحة '+n+' النسخة الأصلية. أعد المحاولة.');
+        if(!reply?.data)return finish(error);
+        try{
+          const s=atob(reply.data),bytes=new Uint8Array(s.length);
+          for(let i=0;i<s.length;i++)bytes[i]=s.charCodeAt(i);
+          finish(null,bytes);
+        }catch{finish(error)}
+      });
+    });
+    if(task.cancel)inflight.set(n,task);
+    return task.promise;
+  }
+  async function prepareImages(list,update,active){
+    const pending=distinct(list.map(pg=>pg.officialHead?27:pg.kind?0:pg.n)).filter(n=>n&&!images.has(n));
+    if(!pending.length)return;
+    let cursor=0,complete=0,failed;
+    const total=pending.reduce((sum,n)=>sum+imageSizes[n],0),received=new Map();
+    const report=()=>{
+      const loaded=[...received.values()].reduce((sum,v)=>sum+v,0);
+      const percent=complete===pending.length?100:Math.min(99,Math.floor(100*loaded/total));
+      update(complete,pending.length,'images',percent);
+    };
+    report();
+    async function worker(){
+      while(cursor<pending.length&&!failed){
+        E.need(active===session,stopped);
+        const n=pending[cursor++];
+        try{
+          await fetchImage(n,size=>{
+            if(active!==session||failed)return;
+            received.set(n,Math.min(size,imageSizes[n]));report();
+          });
+          E.need(active===session,stopped);
+          received.set(n,imageSizes[n]);complete++;report();
+        }catch(e){failed=e}
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(4,pending.length)},worker));
+    if(failed)throw failed;
+    await new Promise(resolve=>setTimeout(resolve,180));
+  }
   async function produce(list,type,update){
     E.need(list.length,'لا توجد بيانات لهذا النموذج.');
     if(type==='docx')return nativeWord(list,update);
     const output=pdf(),c=document.createElement('canvas'),ctx=c.getContext('2d',{willReadFrequently:true});
-    let last,raw;
+    const active=session;
+    await prepareImages(list,update,active);
     for(const [i,source] of list.entries()){
+      E.need(session===active,stopped);
+      const raw=images.get(source.officialHead?27:source.n);
       const page={...source,fields:source.fields.map(f=>({...f}))};
       if(page.kind){
         page.shapes=ExamHandouts.layout(page);
         if(page.officialHead){
-          if(last!==27){
-            const response=await fetch(chrome.runtime.getURL('exam-forms/27.png'));
-            E.need(response.ok,'تعذر تحميل ترويسة المدرسة.');
-            raw=new Uint8Array(await response.arrayBuffer());last=27;
-          }
           ['school','year','term','round'].forEach((key,i)=>{
             if(page.header[key])page.fields.push({x:78.6,y:[17.8,28.6,39.7,52.8][i],w:79,size:7,text:page.header[key]});
           });
@@ -764,11 +836,6 @@ globalThis.ExamPrint=(()=>{
         if(!page.secondary){
           basicLayout(page);
           if(page.n===27)page.shapes=rosterGrid(page);
-        }
-        if(last!==page.n){
-          const r=await fetch(chrome.runtime.getURL('exam-forms/'+page.n+'.png'));
-          E.need(r.ok,'تعذر تحميل النموذج المرفق. أعد تحميل الإضافة.');
-          raw=new Uint8Array(await r.arrayBuffer());last=page.n;
         }
         page.shapes??=pdfDetails(page);
         const dimensions=new DataView(raw.buffer);
@@ -789,6 +856,7 @@ globalThis.ExamPrint=(()=>{
       update(i+1,list.length);
       if(i%5===0)await new Promise(resolve=>setTimeout(resolve,1));
     }
+    E.need(active===session,stopped);
     c.width=c.height=1;return output.finish();
   }
   function mount({body,p,groups,runs,el,button,box,select,note,download,verify,updateDates,state}){
@@ -914,16 +982,26 @@ globalThis.ExamPrint=(()=>{
         }
       }
       busy=true;
+      const started=session;
       const bar=el('div','','exbar exexport'),fill=el('div'),status=el('strong');
       bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','تجهيز النماذج');
-      bar.append(fill);message.className='exnote';message.replaceChildren(status,bar);
+      const loading=el('div','','ex-download'),caption=el('div','','ex-dl-label');
+      const symbol=el('span','','ex-dl-symbol'),percentText=el('bdi','0٪','ex-dl-number');
+      symbol.setAttribute('aria-hidden','true');percentText.dir='rtl';
+      caption.append(symbol,el('strong','يتم التحميل'),percentText);
+      const track=el('div','','exbar exexport'),meter=el('div');
+      track.setAttribute('role','progressbar');track.setAttribute('aria-label','يتم التحميل');
+      track.append(meter);loading.append(caption,track);loading.hidden=true;
+      bar.append(fill);message.className='exnote';message.replaceChildren(loading,status,bar);
       const custom=Object.hasOwn(ExamHandouts.titles,k);
       (custom?panel:section).append(message);
+      message.scrollIntoView({block:'nearest'});
       const controls=[single,full,panel,pick,formBox,dateBox,heading].flatMap(row=>[...row.querySelectorAll('button,select,input,textarea')]).filter(b=>!b.disabled);
       controls.forEach(b=>b.disabled=true);
       try{
         status.textContent='جارٍ تجهيز النماذج…';
         await new Promise(resolve=>setTimeout(resolve,30));
+        E.need(started===session,stopped);
         const selected=custom&&committee!=='all'?groups.filter(g=>String(g.n)===committee):groups;
         const only=recordForms.includes(k)?recordId(k,exams[options.get(k)??0]):'';
         const current=new Map(records);
@@ -932,8 +1010,16 @@ globalThis.ExamPrint=(()=>{
         const suffix=custom&&committee!=='all'?' - اللجنة '+committee:'';
         if(k==='reserve')E.need(list.length,'لا يوجد معلمون متاحون للاحتياط في هذه الفترات.');
         if(k==='register')E.need(list.length,'لا توجد اختبارات مجدولة لطلاب اللجان المحددة.');
-        const data=await produce(list,type,(i,n)=>{
+        const data=await produce(list,type,(i,n,phase,downloadPercent)=>{
           verify();
+          if(phase==='images'){
+            loading.hidden=false;bar.hidden=true;status.hidden=true;
+            meter.style.width=downloadPercent+'%';
+            track.setAttribute('aria-valuenow',downloadPercent);
+            percentText.textContent=downloadPercent+'٪';
+            return;
+          }
+          loading.hidden=true;bar.hidden=false;status.hidden=false;
           const percent=Math.min(99,Math.floor(100*i/n));
           bar.setAttribute('aria-valuenow',percent);
           fill.style.width=percent+'%';
@@ -947,7 +1033,9 @@ globalThis.ExamPrint=(()=>{
           message.append(link);link.click();setTimeout(()=>URL.revokeObjectURL(link.href),300000);
         }else download(data,p.name+' - '+label(k).slice(0,62)+suffix+'.'+type);
       }catch(error){
-        message.replaceChildren();message.className='';throw error;
+        message.replaceChildren();message.className='';
+        if(started!==session)return;
+        message.className='exwarn';message.textContent=error.message||'تعذّر تجهيز النموذج.';
       }finally{
         busy=false;controls.forEach(b=>b.disabled=false);
       }
@@ -962,5 +1050,5 @@ globalThis.ExamPrint=(()=>{
       section.scrollIntoView({block:'start'});
     }
   }
-  return {mount,pages,produce,hijri};
+  return {mount,pages,produce,hijri,releaseImages};
 })();

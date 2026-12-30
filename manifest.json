@@ -17,11 +17,11 @@
     }
   },
   "permissions": ["storage", "scripting"],
-  "host_permissions": ["https://sites.google.com/*", "https://drive.google.com/*", "https://drive.usercontent.google.com/*", "https://api.github.com/*", "https://noor.moe.gov.sa/*", "https://schools.madrasati.sa/*"],
+  "host_permissions": ["https://sites.google.com/*", "https://drive.google.com/*", "https://drive.usercontent.google.com/*", "https://api.github.com/*", "https://raw.githubusercontent.com/*", "https://noor.moe.gov.sa/*", "https://schools.madrasati.sa/*"],
   "background": { "service_worker": "background.js" },
   "web_accessible_resources": [
     {
-      "resources": ["icons/taqareeri-48.png", "icons/taqareeri-128.png", "icons/ministry-of-education.png", "forms/index.html", "exam-forms/*.png", "exam-forms/official.zip"],
+      "resources": ["icons/taqareeri-48.png", "icons/taqareeri-128.png", "icons/ministry-of-education.png", "forms/index.html", "exam-forms/official.zip"],
       "matches": ["https://schools.madrasati.sa/*"]
     },
     {

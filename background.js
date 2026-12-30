@@ -1,4 +1,4 @@
-importScripts('weekly-calendar.js', 'updates.js', 'noor-placement-bridge.js');
+importScripts('exam-images.js', 'weekly-calendar.js', 'updates.js', 'noor-placement-bridge.js');
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.type !== 'taqareeri:print-noor' || sender.frameId !== 0 ||
       !/^https:\/\/noor\.moe\.gov\.sa\/noor\//i.test(sender.url ?? '')) return;
